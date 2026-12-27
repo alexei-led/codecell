@@ -8,15 +8,23 @@ import { endTurn, fakeKernel, runCell, sleep, until, usageLog } from './fake-ker
 // $.tool.call would skip deny rules, the dialog and auto mode's classifier.
 test("a call from Python is the agent's own, and a refusal holds", async ($, on) => {
   const unchecked: string[] = []
+  const asked: unknown[] = []
 
   fakeKernel(on, 'Bash', { command: 'forbidden' })
-  on('agent.call', () => ({ value: { deny: 'Bash(forbidden)' } }))
+  on('agent.call', (_, e) => {
+    asked.push(e)
+    return { value: { deny: 'Bash(forbidden)' } }
+  })
   on('tool.call', (_, e) => {
     unchecked.push(e.tool)
     return { result: {} }
   })
 
-  expect((await runCell($)).result).toBe('Bash(forbidden)')
+  expect((await runCell($, { agentId: 'a1' })).result).toBe('Bash(forbidden)')
+  // As that subagent, so its rules hold.
+  expect(asked).toMatchObject([
+    { tool: 'Bash', input: { command: 'forbidden' }, agentId: 'a1' },
+  ])
   expect(unchecked).toEqual([])
 })
 
@@ -278,6 +286,18 @@ test("a subagent's interpreters end with its turn", async ($, on) => {
   await runCell($)
   await runCell($, { agentId: 'a1' })
   await endTurn($, 'answer', 'a1')
+  expect(process.closed).toBe(1)
+})
+
+// The aborted call's own `$` calls reject, its close of the new process too.
+test('a process that was still starting at Esc is closed at the turn’s end', async ($, on) => {
+  const { process } = fakeKernel(on, 'Bash', {})
+
+  process.isAborted = true
+  expect((await runCell($)).deny).toMatch(/did not start/)
+  expect(process.closed).toBe(0)
+
+  await endTurn($, 'aborted')
   expect(process.closed).toBe(1)
 })
 

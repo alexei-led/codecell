@@ -96,19 +96,32 @@ test('the model’s title names a call, else its first line that does something'
   for (const [title, code, shown] of cases) expect(titleOf(title, code)).toBe(shown)
 })
 
-// A rule's refusal is a value. A hook's makes the call reject.
-for (const [by, refusal] of [
-  ['a rule', { value: { deny: 'no' } }],
-  ['a hook', { deny: 'no' }],
+// A rule's refusal is a value. A hook's makes the call reject. At an Esc the model's
+// call ends while the cell still runs.
+for (const [by, refusal, isCut] of [
+  ['a rule, before an Esc,', { value: { deny: 'no' } }, true],
+  ['a hook', { deny: 'no' }, false],
 ] as const)
   test(`an inner call that ${by} refused shows by the prompt, and its code in the pane`, async ($, on) => {
-    fakeKernel(on, 'Bash', { command: '\u001b[2Krm -r build' })
+    const { process } = fakeKernel(on, 'Bash', { command: '\u001b[2Krm -r build' })
+    let isRefused = false
+
+    process.isStuck = isCut
     // The engine: the model's call is made again as the agent's, which runs it.
-    on('agent.call', async (_, e) =>
-      e.tool === 'Code'
-        ? { value: await $.tool.run({ tool: 'Code', tool_use_id: 't1', code: 'x' }) }
-        : refusal,
-    )
+    on('agent.call', async (_, e) => {
+      if (e.tool !== 'Code') {
+        isRefused = true
+        return refusal
+      }
+
+      const ran = $.tool.run({ tool: 'Code', tool_use_id: 't1', code: 'x' })
+
+      if (!isCut) return { value: await ran }
+      void ran.catch(() => {})
+      await until(() => isRefused)
+      await sleep(5)
+      return { deny: 'Interrupted.' }
+    })
     mock.session(on)
 
     await $.tool.call({

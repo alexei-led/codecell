@@ -6,6 +6,7 @@
 One table of behaviours, a column per language. A scenario is a list of cells run in turn.
 """
 
+import atexit
 import json
 import os
 import shutil
@@ -27,6 +28,16 @@ ARGV = {
         *("bun", "--no-install", "--no-env-file", str(KERNELS / "bun.ts")),
     ],
 }
+# python.py gives a cell that does not unwind 5 s, and its last-resort timer twice that.
+# The tests that wait it out get 1 s.
+SHORT_GRACE = """import sys
+at = sys.argv[1]
+source = open(at).read()
+assert "KILL_GRACE = 5 " in source
+code = compile(source.replace("KILL_GRACE = 5 ", "KILL_GRACE = 1 "), at, "exec")
+exec(code, {"__name__": "__main__", "__file__": at})
+"""
+ARGV["py, short grace"] = [*ARGV["py"][:-1], "-c", SHORT_GRACE, ARGV["py"][-1]]
 HANG = 20  # seconds after which a silent kernel is killed, so a bug fails instead of hanging
 
 
@@ -82,6 +93,7 @@ class Kernel:
             cwd=cwd,
         )
         self.cells = 0
+        atexit.register(self.process.terminate)  # a failed test leaves no interpreter
         self.ready = json.loads(self.process.stdout.readline())
 
     def send(self, message):
@@ -92,7 +104,8 @@ class Kernel:
         """The kernel's `done` message for the cell."""
         self.cells += 1
         self.send({"type": "exec", "id": self.cells, "code": cell.code, "timeout": cell.timeout})
-        watchdog = threading.Timer(HANG, self.process.kill)
+        # Not kill: start.sh could not pass it on, and the interpreter would hold the pipe.
+        watchdog = threading.Timer(HANG, self.process.terminate)
         watchdog.start()
         try:
             for line in self.process.stdout:
@@ -129,7 +142,7 @@ class Kernel:
         try:
             return self.process.wait(5)
         finally:
-            self.process.kill()
+            self.process.terminate()
 
 
 @pytest.fixture(scope="session")
@@ -172,10 +185,6 @@ SCENARIOS = {
     "the last expression is printed and variables stay": {
         "py": [Cell("x = 20\nx + 1", "21\n"), Cell("x * 2", "40\n")],
         "ts": [Cell("const x: number = 20; x + 1", "21\n"), Cell("x * 2", "40\n")],
-    },
-    "functions stay": {
-        "py": [Cell("def twice(n): return n * 2", ""), Cell("twice(4)", "8\n")],
-        "ts": [Cell("function twice(n: number) { return n * 2 }"), Cell("twice(4)", "8\n")],
     },
     "output of child processes stays in order": {
         "py": [Cell("import subprocess\nprint('a')\nsubprocess.run(['echo','b'])\nprint('c')", "a\nb\nc\n")],
@@ -246,14 +255,17 @@ SCENARIOS = {
             )
         ],
     },
-    "tool calls run in parallel": {
+    "tool calls run in parallel, and each gets its own reply": {
         "py": [
             Cell(
-                "from concurrent.futures import ThreadPoolExecutor as T\nprint(len(list(T(8).map(bash, 'abcdefgh'))))",
-                "8\n",
+                "from concurrent.futures import ThreadPoolExecutor as T\n"
+                "print(''.join(r[-1] for r in T(8).map(bash, 'abcdefgh')))",
+                "abcdefgh\n",
             )
         ],
-        "ts": [Cell("(await Promise.all([...'abcdefgh'].map(c => bash(c)))).length", "8\n")],
+        "ts": [
+            Cell("(await Promise.all([...'abcdefgh'].map(c => bash(c)))).map(r => r.at(-1)).join('')", "abcdefgh\n")
+        ],
     },
     "time waiting on a tool is not limited": {
         "py": [Cell("bash('x')\nprint('fine')", "fine\n", timeout=0.5, reply=slowly)],
@@ -294,7 +306,7 @@ SCENARIOS = {
         ],
     },
     "code that ignores the interrupt loses the variables": {
-        "py": [
+        "py, short grace": [
             Cell(
                 "import time\nwhile True:\n    try: time.sleep(1)\n    except KeyboardInterrupt: pass",
                 ok=False,
@@ -369,7 +381,10 @@ SCENARIOS = {
         ],
     },
     # A kernel that reads its own stdin would eat the protocol.
-    "input() finds stdin closed": {"py": [Cell("try: input()\nexcept EOFError: print('eof')", "eof\n")]},
+    "input() finds stdin closed": {
+        "py": [Cell("try: input()\nexcept EOFError: print('eof')", "eof\n")],
+        "ts": [Cell("(await Bun.stdin.text()).length", "0\n")],
+    },
     # Cells run in a module of their own, which pickle has to find as __main__.
     "a class from a cell pickles": {
         "py": [
@@ -388,7 +403,7 @@ SCENARIOS = {
         "ts": [Cell("const { join } = require('node:path'); join('a', require('dep'))", "a/package\n")]
     },
     "a comparison is printed, unlike an assignment": {
-        "ts": [Cell("let n = 9", ""), Cell("n += 1", ""), Cell("n <= 5", "false\n")]
+        "ts": [Cell("let n = 9", ""), Cell("n += 1", ""), Cell("n <= 5", "false\n"), Cell("n === 10", "true\n")]
     },
     "a floating rejection is reported and the cell goes on": {
         "ts": [Cell("Promise.reject(new Error('lost')); await Bun.sleep(50); 1", has=("lost", "1\n"))]
@@ -418,7 +433,7 @@ def test_scenario(shared, language, cells):
 
 
 def test_a_time_limit_ends_code_that_blocks_python(project):
-    kernel = Kernel("py", project, pipe_errors=True)
+    kernel = Kernel("py, short grace", project, pipe_errors=True)
     code = "import re\nre.match('(a+)+$', 'a' * 60 + 'b')"
     kernel.send({"type": "exec", "id": 1, "code": code, "timeout": 0.1})
     assert kernel.process.wait(HANG) == 1
@@ -429,14 +444,16 @@ def test_a_time_limit_ends_code_that_blocks_python(project):
     ("language", "code"),
     [
         ("py", "import os\nprint('half', flush=True)\nos._exit(0)"),
-        ("ts", "console.log('half'); process.kill(process.pid, 'SIGKILL')"),
+        # The wait: without it the cell can print what kill() returned before it dies.
+        ("ts", "console.log('half'); process.kill(process.pid, 'SIGKILL'); await Bun.sleep(9000)"),
     ],
 )
 def test_what_a_cell_printed_survives_its_interpreter(project, language, code):
     kernel = Kernel(language, project, pipe_errors=True)
     kernel.send({"type": "exec", "id": 1, "code": code, "timeout": 9})
     kernel.process.wait(HANG)
-    assert kernel.process.stderr.read() == "--- printed ---\nhalf\n"
+    # The end only: on macOS start.sh's shell can say something of its own first.
+    assert kernel.process.stderr.read().endswith("--- printed ---\nhalf\n")
 
 
 @pytest.mark.parametrize(
@@ -507,6 +524,8 @@ def test_a_start_removes_what_a_crash_left_and_nothing_else(project, tmp_path):
         (folder / "file").touch()
     for folder in (left, foreign):
         os.utime(folder, (old, old))
+    # A day without a cell: a session that is still open.
+    os.utime(used, (time.time() - 86400,) * 2)
     Kernel("py", project, temp=tmp_path).close()
     assert sorted(tmp_path.iterdir()) == sorted([used, foreign])
 

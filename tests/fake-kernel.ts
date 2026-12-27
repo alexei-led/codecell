@@ -20,20 +20,24 @@ export function fakeKernel(on: On, tool: string, input: Record<string, unknown>)
   const call = { tool, input }
   // `fails`: the process does not start. `dies`: it exits under a cell.
   // `loses`: a cell's end takes the variables with it. `hangs`: no answer to a stop.
-  // `isFull`: takes no replies.
+  // `isFull`: takes no replies. `isStuck`: the cell goes on after a reply.
+  // `isAborted`: reads are cut, and so is the next close, as under an Esc.
   const process = {
     fails: false,
     dies: false,
     loses: false,
     hangs: false,
     isFull: false,
+    isStuck: false,
+    isAborted: false,
     closed: 0,
   }
   const opened: ('in sandbox' | 'free')[] = []
   const timeouts: number[] = []
-  const lines: (string | undefined)[] = []
+  // One per child: closing one must not end another's read.
+  type Pipe = { lines: (string | undefined)[]; wake: () => void }
+  const pipes = new Map<unknown, Pipe>()
   let cell = 0
-  let wake = () => {}
   // Stands still, so that no wait for a silent kernel ends by itself.
   const clock = mock.clock(on)
 
@@ -47,18 +51,36 @@ export function fakeKernel(on: On, tool: string, input: Record<string, unknown>)
   on('process.open', (_, e) => {
     opened.push(e.sandbox ? 'in sandbox' : 'free')
     if (process.fails) return { deny: 'no sandbox here' }
-    lines.splice(0, lines.length, JSON.stringify({ type: 'ready' }))
     return { value: {} }
   })
+  // The engine makes each child's token, so its pipe starts at the first use.
+  const pipeOf = (token: unknown) => {
+    const pipe = pipes.get(token) ?? {
+      lines: [JSON.stringify({ type: 'ready' })],
+      wake: () => {},
+    }
+
+    pipes.set(token, pipe)
+    return pipe
+  }
+  const push = (token: unknown, line: string | undefined) => {
+    const pipe = pipeOf(token)
+
+    pipe.lines.push(line)
+    pipe.wake()
+  }
   // Both end a read that still waits.
-  const exit = () => {
-    lines.push(undefined)
-    wake()
+  const exit = (_: unknown, e: { token: unknown }) => {
+    push(e.token, undefined)
     return { value: undefined }
   }
-  on('process.close', () => {
+  on('process.close', (_, e) => {
+    if (process.isAborted) {
+      process.isAborted = false
+      return { deny: 'aborted' }
+    }
     process.closed++
-    return exit()
+    return exit(_, e)
   })
   on('process.signal', exit)
   on('process.send', (_, e) => {
@@ -69,10 +91,11 @@ export function fakeKernel(on: On, tool: string, input: Record<string, unknown>)
       cell = message.id
       timeouts.push(message.timeout)
       // No line: the next read finds the process gone.
-      lines.push(
+      push(
+        e.token,
         process.dies ? undefined : JSON.stringify({ type: 'call', id: cell, ...call }),
       )
-    } else if (message.type !== 'interrupt' || !process.hangs) {
+    } else if (message.type === 'interrupt' ? !process.hangs : !process.isStuck) {
       const stopped = message.type === 'interrupt' ? 'interrupted' : undefined
       const done = JSON.stringify({
         type: 'done',
@@ -85,18 +108,18 @@ export function fakeKernel(on: On, tool: string, input: Record<string, unknown>)
 
       // Late, so that it goes to the latest read: after an abort, the earlier
       // one is dead, as a real aborted call's read is.
-      setTimeout(() => {
-        lines.push(done)
-        wake()
-      }, 5)
+      setTimeout(() => push(e.token, done), 5)
     }
-    wake()
     return { value: undefined }
   })
-  on('process.read', async () => {
-    while (lines.length === 0) await new Promise<void>(done => (wake = done))
+  on('process.read', async (_, e) => {
+    if (process.isAborted) return { deny: 'aborted' }
 
-    const line = lines.shift()
+    const pipe = pipeOf(e.token)
+
+    while (pipe.lines.length === 0) await new Promise<void>(done => (pipe.wake = done))
+
+    const line = pipe.lines.shift()
     const piece: ChildPiece =
       line === undefined
         ? { exit: { code: 1, signal: null } }
