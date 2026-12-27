@@ -9,6 +9,7 @@ const TOOL = 'Code'
 function fakeKernel(on: On, tool: string, input: Record<string, unknown>) {
   const sandbox = { enabled: true }
   const opened: ('in sandbox' | 'free')[] = []
+  const timeouts: number[] = []
   const lines: string[] = []
   let wake = () => {}
 
@@ -16,6 +17,7 @@ function fakeKernel(on: On, tool: string, input: Record<string, unknown>) {
   on('process.hookEnv', () => ({ value: { CLAUDE_PLUGIN_ROOT: '/mod' } }))
   on('process.open', (_, e) => {
     opened.push(e.sandbox ? 'in sandbox' : 'free')
+    lines.push(JSON.stringify({ type: 'ready' }))
     return { value: {} }
   })
   on('process.close', () => ({ value: undefined }))
@@ -23,6 +25,7 @@ function fakeKernel(on: On, tool: string, input: Record<string, unknown>) {
     const message = JSON.parse('text' in e ? String(e.text) : '')
     const output = message.error ?? message.text
 
+    if (message.type === 'exec') timeouts.push(message.timeout)
     lines.push(
       JSON.stringify(
         message.type === 'exec'
@@ -38,11 +41,11 @@ function fakeKernel(on: On, tool: string, input: Record<string, unknown>) {
     return { value: { stream: 'stdout', text: `${lines.shift()}\n` } }
   })
 
-  return { sandbox, opened }
+  return { sandbox, opened, timeouts }
 }
 
-const runCell = ($: Engine) =>
-  $.tool.run({ tool: TOOL, tool_use_id: 't1', code: 'x' })
+const runCell = ($: Engine, input: { timeout?: number; background?: boolean } = {}) =>
+  $.tool.run({ tool: TOOL, tool_use_id: 't1', code: 'x', ...input })
 
 // $.tool.call would skip deny rules, the dialog and auto mode's classifier.
 test("a call from Python is the agent's own, and a refusal holds", async ($, on) => {
@@ -81,6 +84,61 @@ test('Python follows the sandbox setting, also when it changes', async ($, on) =
   expect(opened).toEqual(['free', 'in sandbox'])
 })
 
+test('the time limit is the default, or what is asked up to the most', async ($, on) => {
+  const { timeouts } = fakeKernel(on, 'Bash', { command: 'ls' })
+
+  on('agent.call', () => ({ value: { result: {}, text: 'ran' } }))
+
+  await runCell($)
+  await runCell($, { timeout: 300 })
+  await runCell($, { timeout: 9000 })
+  expect(timeouts).toEqual([120, 300, 600])
+})
+
+test('a background run returns at once and its output comes as a message', async ($, on) => {
+  let finish = () => {}
+  const released = new Promise<void>(done => (finish = done))
+  const saved: string[] = []
+
+  fakeKernel(on, 'Bash', { command: 'slow' })
+  on('agent.call', async () => {
+    await released
+    return { value: { result: {}, text: 'all built' } }
+  })
+  on('session.id', () => ({ value: 's1' }))
+  on('session.turns', () => ({ value: 1 }))
+  on('session.model', () => ({ value: 'm' }))
+  on('process.run', (_, e) => {
+    saved.push(e.init?.stdin ?? '')
+    return {
+      value: {
+        exitCode: 0,
+        stdout: '',
+        stderr: '',
+        isStdoutTruncated: false,
+        isStderrTruncated: false,
+      },
+    }
+  })
+
+  const message = new Promise<string>(done =>
+    on('prompt.submit', (_, e) => {
+      done(e.text)
+      return { text: e.text }
+    }),
+  )
+
+  expect(String((await runCell($, { background: true })).result)).toMatch(/^Started job\d+/)
+  finish()
+  expect(await message).toMatch(/ended \(ok\)[\s\S]*all built/)
+
+  const [usage] = saved.map(line => JSON.parse(line))
+
+  expect(usage.innerCalls).toEqual({ Bash: 1 })
+  expect(usage.innerChars).toBe('all built'.length)
+  expect(saved.join().includes('slow')).toBe(false)
+})
+
 test('only a sandbox that lets Bash run unasked does so for Python', async () => {
   const cases: [object | undefined, boolean][] = [
     [undefined, false],
@@ -98,13 +156,17 @@ test('only a sandbox that lets Bash run unasked does so for Python', async () =>
   }
 })
 
-test('only commands Python replaces are steered', () => {
+test('only commands that code replaces are steered', () => {
   const cases: [string, ReturnType<typeof steer>][] = [
     ["python3 -c 'print(1)'", 'use-python'],
     ['cd app && python3 - <<EOF\nprint(1)\nEOF', 'use-python'],
     ['gh pr list --json number | python3 -Ic "import json"', 'use-python'],
-    ['for f in *.go; do gofmt -l $f; done', 'could-be-python'],
-    ["cat log | grep ERR | awk '{print $2}' | sort | uniq -c", 'could-be-python'],
+    ["node -e 'console.log(1)'", 'use-ts'],
+    ['cat x.json | bun --smol -e "await 1"', 'use-ts'],
+    ['bun test -e2e', undefined],
+    ['node server.js -p 80', undefined],
+    ['for f in *.go; do gofmt -l $f; done', 'could-be-code'],
+    ["cat log | grep ERR | awk '{print $2}' | sort | uniq -c", 'could-be-code'],
     ['python3 manage.py migrate', undefined],
     ['uv run python -c "import app"', 'use-python'],
     ['cd ../other && uv run python -c "import app"', undefined],

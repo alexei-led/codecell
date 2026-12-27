@@ -1,18 +1,19 @@
 import type { EngineInterface } from 'claude-code'
+import { listJobs, stopJob } from './jobs'
+import type { Kernel, ToolRequest } from './kernel'
 
 export const TOOL = 'Code'
 
 declare module 'claude-code' {
   interface BuiltinToolInputs {
-    Code: { code: string; timeout?: number; reset?: boolean }
+    Code: {
+      code: string
+      language?: 'python' | 'ts'
+      timeout?: number
+      background?: boolean
+      reset?: boolean
+    }
   }
-}
-
-export type ToolRequest = {
-  type: 'call'
-  id: number
-  tool: string
-  input: Record<string, unknown>
 }
 
 export type ToolReply = { text?: string; data?: unknown } | { error: string }
@@ -27,18 +28,28 @@ const RESERVED = ['tool', 'tool_use_id', 'agentId', 'consent', 'requestMeta']
 export async function runTool(
   $: EngineInterface,
   { tool, input }: ToolRequest,
-  agentId: string | undefined,
+  { agentId, tally }: Kernel,
   signal: AbortSignal,
 ): Promise<ToolReply> {
   const reserved = RESERVED.filter(key => key in input)
 
   if (tool === TOOL) return { error: 'a cell cannot start another cell' }
+  if (tool === '@jobs') return { data: listJobs() }
+  if (tool === '@stop') {
+    const text = await stopJob($, input.id)
+
+    return text ? { text } : { error: `no job ${input.id} is running` }
+  }
   if (reserved.length > 0)
     return { error: `not an argument of the tool: ${reserved.join(', ')}` }
 
+  const startedAt = Date.now()
   const ran = await $.agent.call({ tool, input, agentId }, { signal })
 
+  tally.ms += Date.now() - startedAt
+  tally.calls[tool] = (tally.calls[tool] ?? 0) + 1
   if (ran.deny !== undefined) return { error: ran.deny }
   if (ran.isError) return { error: ran.text ?? 'the tool failed' }
+  tally.chars += ran.text?.length ?? 0
   return { text: ran.text, data: ran.result }
 }

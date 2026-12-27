@@ -6,8 +6,12 @@ file descriptor.
 
 mod -> kernel  {"type": "exec", "id", "code", "timeout"} | {"type": "interrupt"}
                {"type": "result", "id", "text", "data"} | {"type": "result", "id", "error"}
-kernel -> mod  {"type": "call", "id", "tool", "input"}
-               {"type": "done", "id", "output", "ok"}
+kernel -> mod  {"type": "ready", "output"}; "output" is a job's file, to follow its progress
+               {"type": "call", "id", "tool", "input"}
+               {"type": "done", "id", "output", "ok", "size", "stopped"}; "size" before
+               cutting, "stopped" is "timeout" or "interrupted"
+
+A kernel started with CODE_TOOL_JOB=1 runs one cell, a background job.
 """
 
 import ast
@@ -41,7 +45,13 @@ def _send(message):
 
 # ---- output capture ----
 
-_capture = tempfile.TemporaryFile(buffering=0)
+# Only a job's file keeps its name while the cell runs.
+_is_job = os.environ.pop("CODE_TOOL_JOB", None) is not None
+_capture = (
+    tempfile.NamedTemporaryFile(buffering=0, prefix="code-tool-", delete=False)
+    if _is_job
+    else tempfile.TemporaryFile(buffering=0)
+)
 
 
 def _redirect_standard_streams():
@@ -68,7 +78,7 @@ def _take_output():
         tail = os.pread(fd, half, size - half).decode("utf-8", "replace")
         text = f"{head}\n... [{size - 2 * half} bytes cut; print less] ...\n{tail}"
     os.ftruncate(fd, 0)
-    return text
+    return text, size
 
 
 # ---- tools ----
@@ -112,6 +122,16 @@ def bash(command, **arguments):
     return tool("Bash", command=command, **arguments)
 
 
+def jobs():
+    """The background jobs still running."""
+    return tool("@jobs").data
+
+
+def stop(id):
+    """Stop a background job."""
+    return str(tool("@stop", id=id))
+
+
 # ---- cells ----
 
 
@@ -129,7 +149,7 @@ _cell = None
 _main_thread = threading.get_ident()
 
 _main = types.ModuleType("__main__")
-_main.__dict__.update(tool=tool, bash=bash, ToolError=ToolError)
+_main.__dict__.update(tool=tool, bash=bash, jobs=jobs, stop=stop, ToolError=ToolError)
 sys.modules["__main__"] = _main
 
 
@@ -151,7 +171,7 @@ def _run(cell):
     except SystemExit as exit_:
         return exit_.code in (None, 0)
     except KeyboardInterrupt:
-        print(f"Stopped: {cell.stopped_by or 'interrupted'}. Variables are kept.")
+        print(f"Stopped: {_why(cell)}." + ("" if _is_job else " Variables are kept."))
     except BaseException as error:
         report = traceback.TracebackException.from_exception(error)
         frames = [frame for frame in report.stack if frame.filename != __file__]
@@ -161,14 +181,21 @@ def _run(cell):
 
 
 def _finish(cell, ok):
-    _send({"type": "done", "id": cell.id, "output": _take_output(), "ok": ok})
+    output, size = _take_output()
+    if _is_job:
+        os.unlink(_capture.name)
+    _send({"type": "done", "id": cell.id, "output": output, "ok": ok, "size": size, "stopped": cell.stopped_by})
+
+
+def _why(cell):
+    return f"time limit of {cell.timeout:g} s" if cell.stopped_by == "timeout" else "interrupted"
 
 
 def _stop(cell, reason):
     cell.stopped_by = cell.stopped_by or reason
     signal.pthread_kill(_main_thread, signal.SIGINT)
     if not cell.done.wait(KILL_GRACE):
-        print(f"Stopped: {reason}. The code ignored the interrupt, so the kernel restarts and variables are lost.")
+        print(f"Stopped: {_why(cell)}. The code ignored the interrupt, so the kernel restarts and variables are lost.")
         _finish(cell, False)
         os._exit(1)
 
@@ -187,7 +214,7 @@ def _watch(cell):
             used += now - last
         last = now
         if used > cell.timeout:
-            _stop(cell, f"time limit of {cell.timeout:g} s")
+            _stop(cell, "timeout")
             return
 
 
@@ -210,6 +237,7 @@ def main():
     signal.signal(signal.SIGINT, _on_interrupt)
     sys.path[0] = ""  # import the project's modules, not the kernel's folder
     threading.Thread(target=_read_requests, daemon=True).start()
+    _send({"type": "ready", "output": _capture.name if _is_job else None})
     while True:
         cell = _cells.get()
         _cell = cell

@@ -1,0 +1,8 @@
+#!/bin/sh
+# Starts the Bun kernel: sh bun.sh <bun command...>
+# Replies go to fd 3 and requests come from fd 4, so that whatever a cell or its
+# child processes print lands in a file and never in the protocol.
+command -v "$1" >/dev/null || { echo "$1: command not found" >&2; exit 127; }
+out=$(mktemp "${TMPDIR:-/tmp}/code-tool-XXXXXX") || exit 1
+exec 3>&1 4<&0 </dev/null >>"$out" 2>&1
+CODE_TOOL_OUTPUT=$out exec "$@"

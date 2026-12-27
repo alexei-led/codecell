@@ -1,7 +1,7 @@
 {
   "name": "code-tool",
-  "version": "0.1.0",
-  "description": "Adds a Code tool: Python with persistent state that can call Claude Code's other tools",
+  "version": "0.2.0",
+  "description": "Adds a Code tool: Python and TypeScript with persistent state that can call Claude Code's other tools",
   "userConfig": {
     "python": {
       "type": "string",
@@ -9,11 +9,39 @@
       "description": "The default uses the project's uv environment as it is: --no-sync installs nothing, --no-cache because the sandbox cannot write uv's cache",
       "default": "uv run --no-sync --no-cache python"
     },
+    "bun": {
+      "type": "string",
+      "title": "Bun command",
+      "description": "Runs TypeScript and JavaScript. --no-install keeps it from fetching packages",
+      "default": "bun --no-install"
+    },
+    "timeout": {
+      "type": "number",
+      "title": "Time limit (seconds)",
+      "description": "For a call that names none. Time spent waiting on tool calls is not counted",
+      "default": 120
+    },
+    "maxTimeout": {
+      "type": "number",
+      "title": "Longest time limit (seconds)",
+      "description": "The most the model can ask for",
+      "default": 600
+    },
+    "backgroundTimeout": {
+      "type": "number",
+      "title": "Background time limit (seconds)",
+      "description": "The default and the most for a background run",
+      "default": 3600
+    },
     "steer": {
       "type": "string",
       "title": "Bash steering",
-      "description": "deny: refuse inline Python in Bash and hint on loops and long pipelines; hint: only hint; off: leave Bash alone",
-      "options": ["deny", "hint", "off"],
+      "description": "deny: refuse inline Python and JavaScript in Bash and hint on loops and long pipelines; hint: only hint; off: leave Bash alone",
+      "options": [
+        "deny",
+        "hint",
+        "off"
+      ],
       "default": "deny"
     }
   }

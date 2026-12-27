@@ -1,5 +1,9 @@
 import type { Child, EngineInterface, PluginOptions } from 'claude-code'
-import { runTool, type ToolReply, type ToolRequest } from './bridge'
+
+export type Language = 'python' | 'ts'
+
+/** What a cell's own tool calls came to. */
+export type Tally = { calls: Record<string, number>; chars: number; ms: number }
 
 export type Kernel = {
   token: Child
@@ -8,16 +12,41 @@ export type Kernel = {
   cells: number
   isBusy: boolean
   isSandboxed: boolean
+  /** Stopping a TypeScript cell takes its variables; the model has yet to hear. */
+  hasLostState?: boolean
   agentId?: string
+  /** A background job's output file. */
+  output?: string
+  tally: Tally
   settling?: Promise<boolean>
 }
 
+export type ToolRequest = {
+  type: 'call'
+  id: number
+  tool: string
+  input: Record<string, unknown>
+}
+
+export type Done = {
+  type: 'done'
+  id: number
+  output: string
+  ok: boolean
+  /** Bytes printed, before the kernel cut them. */
+  size: number
+  stopped?: 'timeout' | 'interrupted' | null
+}
+
 type KernelMessage =
+  | { type: 'ready'; output?: string | null }
   | ToolRequest
-  | { type: 'done'; id: number; output: string; ok: boolean }
+  | Done
 
 export const describe = (error: unknown) =>
   error instanceof Error ? error.message : String(error)
+
+export const emptyTally = (): Tally => ({ calls: {}, chars: 0, ms: 0 })
 
 /** The settings Bash follows. On but unavailable, the kernel does not start. */
 export async function readSandbox($: EngineInterface) {
@@ -32,20 +61,32 @@ export async function readSandbox($: EngineInterface) {
   }
 }
 
+type Launch = {
+  language: Language
+  isSandboxed: boolean
+  isJob?: boolean
+  agentId?: string
+}
+
 export async function openKernel(
   $: EngineInterface,
   options: PluginOptions,
-  isSandboxed: boolean,
-  agentId?: string,
+  { language, isSandboxed, isJob, agentId }: Launch,
 ): Promise<Kernel> {
   const { CLAUDE_PLUGIN_ROOT } = await $.process.hookEnv()
-  const python = String(options.python).trim().split(/\s+/)
+  const folder = `${CLAUDE_PLUGIN_ROOT}/kernel`
+  const command = String(options[language === 'ts' ? 'bun' : 'python'])
+    .trim()
+    .split(/\s+/)
   const { token } = await $.process.open({
-    argv: [...python, '-u', `${CLAUDE_PLUGIN_ROOT}/kernel/python.py`],
+    argv:
+      language === 'ts'
+        ? ['sh', `${folder}/bun.sh`, ...command, `${folder}/bun.ts`]
+        : [...command, '-u', `${folder}/python.py`],
+    ...(isJob ? { env: { CODE_TOOL_JOB: '1' } } : {}),
     ...(isSandboxed ? { sandbox: true as const } : {}),
   })
-
-  return {
+  const kernel: Kernel = {
     token,
     pending: '',
     errors: '',
@@ -53,14 +94,25 @@ export async function openKernel(
     isBusy: false,
     isSandboxed,
     agentId,
+    tally: emptyTally(),
   }
+  const ready = await receive($, kernel)
+
+  if (ready?.type !== 'ready')
+    throw new Error(kernel.errors.trim() || 'it exited at once')
+  kernel.output = ready.output ?? undefined
+  return kernel
 }
 
 export async function closeKernel($: EngineInterface, kernel: Kernel) {
   await $.process.close({ token: kernel.token }).catch(() => {})
 }
 
-async function send($: EngineInterface, kernel: Kernel, message: object) {
+export async function send(
+  $: EngineInterface,
+  kernel: Kernel,
+  message: object,
+) {
   await $.process.send({
     token: kernel.token,
     text: `${JSON.stringify(message)}\n`,
@@ -68,7 +120,7 @@ async function send($: EngineInterface, kernel: Kernel, message: object) {
 }
 
 /** The kernel's next message, or undefined once it has exited. */
-async function receive(
+export async function receive(
   $: EngineInterface,
   kernel: Kernel,
 ): Promise<KernelMessage | undefined> {
@@ -91,48 +143,6 @@ async function receive(
   }
 }
 
-async function answer(
-  $: EngineInterface,
-  kernel: Kernel,
-  call: ToolRequest,
-  signal: AbortSignal,
-) {
-  let reply: ToolReply
-
-  try {
-    reply = await runTool($, call, kernel.agentId, signal)
-  } catch (error) {
-    reply = { error: describe(error) }
-  }
-  try {
-    await send($, kernel, { type: 'result', id: call.id, ...reply })
-  } catch (error) {
-    // Too large for the pipe, or the kernel is gone.
-    const failed = { type: 'result', id: call.id, error: describe(error) }
-
-    await send($, kernel, failed).catch(() => {})
-  }
-}
-
-/** The cell's output, or undefined when the kernel died under it. */
-export async function runCell(
-  $: EngineInterface,
-  kernel: Kernel,
-  cell: { code: string; timeout: number },
-  signal: AbortSignal,
-): Promise<string | undefined> {
-  const id = ++kernel.cells
-
-  await send($, kernel, { type: 'exec', id, ...cell })
-  for (;;) {
-    const message = await receive($, kernel)
-
-    if (message === undefined) return undefined
-    if (message.type === 'call') void answer($, kernel, message, signal)
-    else if (message.id === id) return message.output
-  }
-}
-
 async function stopCell($: EngineInterface, kernel: Kernel) {
   try {
     await send($, kernel, { type: 'interrupt' })
@@ -143,11 +153,12 @@ async function stopCell($: EngineInterface, kernel: Kernel) {
       if (message.type === 'done') {
         if (message.id < kernel.cells) continue
         kernel.isBusy = false
+        kernel.hasLostState = message.output.includes('Variables are lost.')
         return true
       }
       await send($, kernel, {
         type: 'result',
-        id: message.id,
+        id: 'id' in message ? message.id : 0,
         error: 'the cell was interrupted',
       })
     }
@@ -157,8 +168,8 @@ async function stopCell($: EngineInterface, kernel: Kernel) {
 }
 
 /**
- * Stops the cell an abort left running; its variables stay. False when the
- * kernel is gone. The aborted call cannot do this: its own `$` calls reject.
+ * Stops the cell an abort left running. False when the kernel is gone. The
+ * aborted call cannot do this: its own `$` calls reject.
  */
 export async function settle($: EngineInterface, kernel: Kernel) {
   kernel.settling ??= stopCell($, kernel)
