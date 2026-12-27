@@ -50,7 +50,8 @@ Set `background: true`. The call returns at once. A message brings the output wh
 
 - A job has a new interpreter. It has no variables from your session.
 - Esc does not stop it. The time limit, `/codecell` and `stop()` do.
-- It ends with the session or a reload of the mod, and so do the programs that it started. A program that starts its own session goes on. After a reload, Claude learns which jobs ended.
+- It ends with the session, with `/clear`, `/resume` or a reload of the mod, and so do the programs that it started. A program that starts its own session goes on. After a reload, Claude learns which jobs ended.
+- If a hook refuses the message, Claude learns only that the job ended. You find the output in the pane.
 - `claude -p` ends after the answer, and a job ends with it. Use a normal call there.
 - Only the main conversation can start one.
 
@@ -62,7 +63,7 @@ Each call is a card. The title says what the code does, in the words of Claude.
 | --- | --- |
 | Running | the first 8 lines of code, and after 3 seconds the time and the latest tool call |
 | Done | the output and one dim line: `0.8 s · 2 calls · 38k chars stayed in the code` |
-| Failed | a red frame, the code around the failing line and the end of the output |
+| Failed | a red frame and the end of the output. For Python also the code around the failing line; a TypeScript error quotes the line |
 
 How to open a card:
 
@@ -107,6 +108,8 @@ The row appears for a long call, a background job or a problem, and only then. A
 | `s` | Stop the running call |
 | `x` | Stop the oldest job. Claude learns it with your next prompt, and no turn starts. |
 | `r` | Reset the idle interpreters (asks first) |
+| `d` | Dismiss a problem |
+| `t`, `c` | In an open call: go to it in the transcript, copy its code |
 | `?` | Show all keys |
 | `esc` | Back. In a list: close |
 

@@ -75,7 +75,10 @@ async function execute(code: string, name: string) {
   console.log(result.value)
 }
 
-function report(error: unknown) {
+function report(error: unknown): string {
+  // A cell with several syntax errors. Its own message is only "Parse error".
+  if (error instanceof AggregateError && error.errors.length > 0)
+    return error.errors.map(report).join('\n')
   if (!(error instanceof Error) || !error.stack) return Bun.inspect(error)
 
   // Lines are the transpiled cell's, so quote them instead of numbering them.

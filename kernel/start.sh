@@ -31,5 +31,14 @@ if stop TERM; then
 	sleep 0.2
 	stop KILL
 fi
+# What a cell printed before its interpreter died, which only this file still has.
+# lastWords() in kernel.ts reads it.
+(
+	for file in "$TMPDIR"/codecell-output-*; do
+		[ -s "$file" ] || continue
+		echo "--- printed ---"
+		tail -c 8000 "$file"
+	done
+) >&2
 rm -rf "$TMPDIR"
 exit "$status"

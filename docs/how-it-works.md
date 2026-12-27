@@ -31,10 +31,10 @@ The mod adds `Code` to the tool list, so its name has no `mcp__` prefix. The mai
 | Esc or time limit | kept | lost, because Bun cannot interrupt running code |
 | Code ignores the interrupt for 5 s | lost | lost |
 | `sys.exit()` or `process.exit()` in the code | kept | lost |
-| `reset: true`, changed option or sandbox setting, mod reload, session end | lost | lost |
+| `reset: true`, changed option or sandbox setting, mod reload, `/clear`, `/resume`, session end | lost | lost |
 | A subagent's turn ends | lost | lost |
 
-After Esc, a time limit or a reset from the pane, the next result tells Claude that variables are lost.
+After Esc, a time limit or a reset from the pane, the next result tells Claude that variables are lost. If an interpreter dies, the result has the end of what the code had printed.
 
 ## Cleanup
 
@@ -45,7 +45,7 @@ After Esc, a time limit or a reset from the pane, the next result tells Claude t
 | Python bytecode of your modules | not written, so no `__pycache__` in the project | |
 | Usage records | `usage.jsonl` in the plugin's data folder | At 10 MB the older half goes |
 
-An interpreter ends with the session, a reset, a changed option or a reload of the mod. `kernel/start.sh` does the cleanup. A file that the code writes to the project stays.
+An interpreter ends with the session, `/clear` or `/resume`, a reset, a changed option or a reload of the mod. `kernel/start.sh` does the cleanup. A file that the code writes to the project stays.
 
 ## Choice of Python
 

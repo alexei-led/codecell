@@ -1,6 +1,6 @@
 import type { EngineInterface } from 'claude-code'
 import { listJobs, stopJob } from './jobs'
-import type { ToolRequest } from './kernel'
+import { describe, type ToolRequest } from './kernel'
 import { lineOf } from './text'
 import { TOOL } from './tool'
 
@@ -60,7 +60,10 @@ export async function runTool(
 
   tally.last = brief(tool, input)
 
-  const ran = await $.agent.call({ tool, input, agentId }, { signal })
+  // A hook's refusal rejects. A rule's or the user's resolves.
+  const ran = await $.agent
+    .call({ tool, input, agentId }, { signal })
+    .catch(error => ({ deny: describe(error) }))
 
   tally.ms += Date.now() - startedAt
   if (ran.deny !== undefined) {

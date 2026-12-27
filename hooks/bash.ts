@@ -1,5 +1,5 @@
 import type { MatchedHook } from 'claude-code'
-import type { Language } from '../types'
+import type { Setup } from './code'
 import { type Advice, steer } from './steer'
 import { TOOL } from './tool'
 import { record, save, type Usage } from './usage'
@@ -12,22 +12,34 @@ const isInline = (advice: Advice | undefined) =>
 let hints = 0
 
 /**
- * The model's Bash call. `mode` is the steer option: `deny` refuses inline code in a
- * language that starts here, and any mode but `off` hints at what could be code.
+ * Whether the model can run code instead: it has the tool, and no rule refuses it.
+ * Where a call would ask, someone must be there to answer.
+ */
+async function canRunCode($: Hook[0], isInteractive: boolean) {
+  const { decision } = await $.tool
+    .check({ tool: TOOL, input: { code: '' } })
+    .catch(() => ({ decision: 'deny' }))
+
+  return decision === 'allow' || (decision === 'ask' && isInteractive)
+}
+
+/**
+ * The model's Bash call. The steer option: `deny` refuses inline code in a language
+ * that starts here, and any value but `off` hints at what could be code.
  */
 export async function steerBash(
   $: Hook[0],
   e: Hook[1],
   next: Hook[2],
-  mode: unknown,
-  broken: ReadonlySet<Language>,
+  { options: { steer: mode }, broken, isInteractive }: Setup,
 ) {
   // bash() in a cell is this mod's own call.
   if (next.origin.plugin !== 'engine') return next(e)
 
   const startedAt = Date.now()
   // A subagent may not have the tool.
-  const advice = mode === 'off' || e.agentId ? undefined : steer(e.command)
+  const found = mode === 'off' || e.agentId ? undefined : steer(e.command)
+  const advice = found && (await canRunCode($, isInteractive)) ? found : undefined
   const language = advice === 'use-ts' ? 'ts' : 'python'
   const isRefused = mode === 'deny' && isInline(advice) && !broken.has(language)
   const ran = isRefused

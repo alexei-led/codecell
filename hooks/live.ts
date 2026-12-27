@@ -136,6 +136,15 @@ export async function restore($: EngineInterface) {
   return last.jobs
 }
 
+/** Another conversation starts in this process. */
+export function forget() {
+  recent = []
+  running = undefined
+  problem = undefined
+  active = undefined
+  texts.clear()
+}
+
 export function setSandbox(isOn: boolean) {
   isSandboxed = isOn
 }

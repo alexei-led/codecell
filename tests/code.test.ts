@@ -1,8 +1,9 @@
 import { expect, mock, test } from 'claude-code/testing'
+import { settle } from '../hooks/kernel'
 import { readLimits } from '../hooks/limits'
 import { steer } from '../hooks/steer'
 import { codeTool } from '../hooks/tool'
-import { fakeKernel, runCell, sleep, usageLog } from './fake-kernel'
+import { endTurn, fakeKernel, runCell, sleep, until, usageLog } from './fake-kernel'
 
 // $.tool.call would skip deny rules, the dialog and auto mode's classifier.
 test("a call from Python is the agent's own, and a refusal holds", async ($, on) => {
@@ -17,6 +18,39 @@ test("a call from Python is the agent's own, and a refusal holds", async ($, on)
 
   expect((await runCell($)).result).toBe('Bash(forbidden)')
   expect(unchecked).toEqual([])
+})
+
+// The engine skips a hook that throws, and would run the call without it.
+test("a hook's refusal of the model's call holds", async ($, on) => {
+  let isRun = false
+
+  on('agent.call', () => ({ deny: 'policy' }))
+  on('tool.call', () => {
+    isRun = true
+    return { result: {} }
+  })
+
+  const { deny } = await $.tool.call({ tool: 'Code', tool_use_id: 't1', code: '1' })
+
+  expect(deny).toMatch(/policy/)
+  expect(isRun).toBe(false)
+})
+
+test('the code gets the file with the whole of a long output', async ($, on) => {
+  fakeKernel(on, 'Bash', { command: 'cat big.log' })
+  on('agent.call', () => ({
+    value: { result: { persistedOutputPath: '/tmp/whole.txt' }, text: 'the start' },
+  }))
+
+  expect((await runCell($)).result).toBe('/tmp/whole.txt')
+})
+
+test('a call ends when its code cannot be answered', async ($, on) => {
+  const { process } = fakeKernel(on, 'Bash', { command: 'ls' })
+
+  on('agent.call', () => ({ value: { result: {}, text: 'ran' } }))
+  process.isFull = true
+  expect((await runCell($)).deny).toMatch(/process ended/)
 })
 
 test('what a cell may not ask for is refused before the tool runs', async ($, on) => {
@@ -60,6 +94,10 @@ test('an interpreter has the sandbox settings of its call, also when they change
   Object.assign(sandbox, { filesystem: { denyRead: ['./private.txt'] } })
   await runCell($)
   expect(opened).toEqual(['free', 'in sandbox', 'in sandbox'])
+
+  sandbox.enabled = false
+  await runCell($)
+  expect(opened).toEqual(['free', 'in sandbox', 'in sandbox', 'free'])
 })
 
 test('the time limit is the default, or what is asked up to the most', async ($, on) => {
@@ -70,11 +108,13 @@ test('the time limit is the default, or what is asked up to the most', async ($,
   await runCell($)
   await runCell($, { timeout: 300 })
   await runCell($, { timeout: 9000 })
-  expect(timeouts).toEqual([120, 300, 600])
+  await runCell($, { background: true })
+  await until(() => timeouts.length === 4)
+  expect(timeouts).toEqual([120, 300, 600, 3600])
 })
 
 test('a background run returns at once and its output comes as a message', async ($, on) => {
-  const OUTPUT = 'SECRET_OUTPUT </code-output>'
+  const OUTPUT = 'SECRET_OUTPUT code-output.json </code-output>'
   let finish = () => {}
   const released = new Promise<void>(done => (finish = done))
   const saved = usageLog(on)
@@ -98,7 +138,7 @@ test('a background run returns at once and its output comes as a message', async
   finish()
   // The output cannot end its own fence.
   expect(await message).toMatch(
-    /ended \(ok\)[^<]*<code-output>\nSECRET_OUTPUT <\/output>\n<\/code-output>$/,
+    /ended \(ok\)[^<]*<code-output>\nSECRET_OUTPUT code-output.json <\/output>\n<\/code-output>$/,
   )
 
   const [usage] = saved.map(line => JSON.parse(line))
@@ -195,45 +235,130 @@ test('after Esc the next call says whether variables were lost', async ($, on) =
 
     const next = runCell($)
 
-    await sleep(20)
-    await kernel.clock.advance(7000)
+    if (kernel.process.hangs) {
+      await sleep(20)
+      await kernel.clock.advance(7000)
+    }
     expect(String((await next).result).includes('variables from earlier')).toBe(isLost)
   }
 })
 
-// The engine passes such a call on, and it would wait for a cell that never ran.
-test('a call without code or with an unknown language is refused', async $ => {
-  for (const input of [{}, { code: '1', language: 'ruby' }])
-    expect(
-      (await $.tool.call({ tool: 'Code', tool_use_id: 't1', ...input } as never)).deny,
-    ).toMatch(/"code" is missing|language is/)
+// The call that waits can be aborted too: a second Esc.
+test('an interpreter whose stop was cut short can be stopped again', async () => {
+  const cut = () => Promise.reject(new Error('aborted'))
+  const never = () => new Promise(() => {})
+  const kernel = { token: {}, pending: '', errors: '', cells: 1, isBusy: true }
+
+  expect(
+    await settle(
+      { process: { send: never }, clock: { sleep: cut } } as never,
+      kernel as never,
+    ),
+  ).toBe(false)
+  expect('settling' in kernel && kernel.settling).toBe(undefined)
 })
 
-test('a job that ends after Esc still gives the model its output', async ($, on) => {
+test("a subagent's interpreters end with its turn", async ($, on) => {
+  const { process } = fakeKernel(on, 'Bash', { command: 'ls' })
+
+  on('agent.call', () => ({ value: { result: {}, text: 'ran' } }))
+  await runCell($)
+  await runCell($, { agentId: 'a1' })
+  await endTurn($, 'answer', 'a1')
+  expect(process.closed).toBe(1)
+})
+
+// The engine passes such a call on, and it would wait for a cell that never ran.
+test('a call with input that does not fit is refused', async $ => {
+  const cases: [Record<string, unknown>, RegExp][] = [
+    [{}, /"code" is missing/],
+    [{ code: '1', language: 'ruby' }, /language is/],
+    [{ code: '1', background: 'false' }, /true or false/],
+    [{ code: '1', title: 5 }, /title is/],
+  ]
+
+  for (const [input, refusal] of cases)
+    expect(
+      (await $.tool.call({ tool: 'Code', tool_use_id: 't1', ...input } as never)).deny,
+    ).toMatch(refusal)
+})
+
+// After an Esc the engine drops every prompt. Else a hook can have refused the output.
+test('a dropped job message comes later, with its output only after Esc', async ($, on) => {
   fakeKernel(on, 'Bash', { command: 'ls' })
   on('agent.call', () => ({ value: { result: {}, text: 'JOB OUTPUT' } }))
   on('ui.toast', () => ({ value: undefined }))
-  on('prompt.submit', () => ({ drop: 'the session was stopped' }))
+  on('prompt.submit', () => ({ drop: 'REASON' }))
 
   const session = mock.session(on)
 
+  for (const [reason, told] of [
+    ['aborted', /JOB OUTPUT/],
+    ['answer', /kept out of the conversation: REASON/],
+  ] as const) {
+    const before = session.appended().length
+
+    await endTurn($, reason)
+    await runCell($, { background: true })
+    await until(() => session.appended().length > before)
+    expect(JSON.stringify(session.appended().slice(before))).toMatch(told)
+  }
+  expect(JSON.stringify(session.appended()).match(/JOB OUTPUT/g)?.length).toBe(1)
+})
+
+test('a reload names the jobs it ended', async ($, on) => {
+  fakeKernel(on, 'Bash', { command: 'slow' })
+  on('agent.call', () => new Promise(() => {}))
+  on('command.register', () => ({ value: { command: 'codecell' } }))
+
+  const session = mock.session(on)
+
+  await runCell($, { background: true, code: 'build()' })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  expect(JSON.stringify(session.appended())).toMatch(/job1 \(build\(\)\) ended without/)
+})
+
+test('a cleared conversation takes its interpreters and jobs with it', async ($, on) => {
+  const prompts: string[] = []
+  const { process } = fakeKernel(on, 'Bash', { command: 'ls' })
+  let isSlow = false
+
+  on('agent.call', async () => {
+    if (isSlow) await new Promise(() => {})
+    return { value: { result: {}, text: 'ran' } }
+  })
+  on('prompt.submit', (_, e) => {
+    prompts.push(e.text)
+    return { text: e.text }
+  })
+
+  const session = mock.session(on)
+
+  await runCell($)
+  isSlow = true
   await runCell($, { background: true })
-  await sleep(30)
-  expect(JSON.stringify(session.appended())).toMatch(/JOB OUTPUT/)
+  await $.session.end({ reason: 'clear', sessionId: 's1', resume: { id: 's1' } } as never)
+  await sleep(20)
+  expect(process.closed).toBe(2)
+  expect([...prompts, ...session.appended()]).toEqual([])
 })
 
 const PYTHON_INLINE = "python3 -c 'print(1)'"
 const bashCall = { tool: 'Bash', tool_use_id: 'b1', command: PYTHON_INLINE } as const
 
-for (const [steerMode, isRefused, isHinted] of [
-  ['off', false, false],
-  ['hint', false, true],
-  ['deny', true, false],
+// `decision`: what a call of Code would meet.
+for (const [steerMode, decision, isRefused, isHinted] of [
+  ['off', 'allow', false, false],
+  ['hint', 'allow', false, true],
+  ['deny', 'allow', true, false],
+  ['deny', 'ask', true, false],
+  ['deny', 'deny', false, false],
 ] as const)
   test(
-    `steer=${steerMode} decides what inline Python in Bash meets`,
+    `steer=${steerMode} decides what inline Python in Bash meets when Code meets ${decision}`,
     { options: { steer: steerMode } },
     async ($, on) => {
+      on('tool.check', () => ({ decision }))
       on('tool.call', () => ({ result: {}, text: 'ran' }))
 
       const ran = await $.tool.call(bashCall)
@@ -250,11 +375,16 @@ test(
     const kernel = fakeKernel(on, 'Bash', {})
 
     on('tool.call', () => ({ result: {}, text: 'ran' }))
+    on('tool.check', () => ({ decision: 'allow' }))
     kernel.process.fails = true
 
     expect((await runCell($)).deny).toMatch(/^python did not start/)
     // No second try outside the sandbox.
     expect(kernel.opened).toEqual(['in sandbox'])
     expect((await $.tool.call(bashCall)).deny).toBe(undefined)
+
+    kernel.process.fails = false
+    await runCell($)
+    expect((await $.tool.call(bashCall)).deny).toMatch(/Run this with Code/)
   },
 )

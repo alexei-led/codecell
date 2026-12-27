@@ -3,7 +3,7 @@ import { foldOf } from '../hooks/card'
 import { activityOf } from '../hooks/live'
 import { titleOf } from '../hooks/text'
 import type { View } from '../types'
-import { fakeKernel, runCell, sleep } from './fake-kernel'
+import { fakeKernel, runCell, sleep, until } from './fake-kernel'
 
 const PANE = {
   plugin: 'codecell',
@@ -96,59 +96,96 @@ test('the model’s title names a call, else its first line that does something'
   for (const [title, code, shown] of cases) expect(titleOf(title, code)).toBe(shown)
 })
 
-test('a refused inner call shows by the prompt, and its code in the pane', async ($, on) => {
-  fakeKernel(on, 'Bash', { command: '\u001b[2Krm -r build' })
-  // The engine: the model's call is made again as the agent's, which runs it.
-  on('agent.call', async (_, e) =>
-    e.tool === 'Code'
-      ? { value: await $.tool.run({ tool: 'Code', tool_use_id: 't1', code: 'x' }) }
-      : { value: { deny: 'no' } },
-  )
-  mock.session(on)
+// A rule's refusal is a value. A hook's makes the call reject.
+for (const [by, refusal] of [
+  ['a rule', { value: { deny: 'no' } }],
+  ['a hook', { deny: 'no' }],
+] as const)
+  test(`an inner call that ${by} refused shows by the prompt, and its code in the pane`, async ($, on) => {
+    fakeKernel(on, 'Bash', { command: '\u001b[2Krm -r build' })
+    // The engine: the model's call is made again as the agent's, which runs it.
+    on('agent.call', async (_, e) =>
+      e.tool === 'Code'
+        ? { value: await $.tool.run({ tool: 'Code', tool_use_id: 't1', code: 'x' }) }
+        : refusal,
+    )
+    mock.session(on)
 
-  await $.tool.call({
-    tool: 'Code',
-    tool_use_id: 't1',
-    title: 'Clean the build',
-    code: 'bash("rm -r build")',
+    await $.tool.call({
+      tool: 'Code',
+      tool_use_id: 't1',
+      title: 'Clean the build',
+      code: 'bash("rm -r build")',
+    })
+
+    const band = await $.ui.mount(BAND)
+
+    expect(JSON.stringify(await band.drawn())).toMatch(/refused: Bash rm/)
+
+    const pane = await $.ui.mount(PANE)
+
+    await pane.press({ key: 'problem' })
+    expect(JSON.stringify(await pane.drawn())).toMatch(/Clean the build.*rm -r build/)
+
+    await band.press({ key: 'dismiss' })
+    expect(JSON.stringify(await band.drawn())).not.toMatch(/refused/)
+    await pane.unmount()
+    await band.unmount()
   })
 
-  const band = await $.ui.mount(BAND)
+test('a card can open an output of one long line', async $ => {
+  const card = await $.ui.mount({
+    plugin: 'codecell',
+    component: 'ToolUse',
+    requestId: 't1',
+    surface: 'desktop',
+    props: {
+      tool: 'Code',
+      tool_use_id: 't1',
+      // A title of the wrong type must not cost the card.
+      input: { code: 'x', title: 5 },
+      output: 'y'.repeat(5000),
+      isRunning: false,
+      isErrored: false,
+      isInterrupted: false,
+    },
+  } as never)
 
-  expect(JSON.stringify(await band.drawn())).toMatch(/refused: Bash rm/)
-
-  const pane = await $.ui.mount(PANE)
-
-  await pane.press({ key: 'problem' })
-  expect(JSON.stringify(await pane.drawn())).toMatch(/Clean the build.*rm -r build/)
-
-  await band.press({ key: 'dismiss' })
-  expect(JSON.stringify(await band.drawn())).not.toMatch(/refused/)
-  await pane.unmount()
-  await band.unmount()
+  expect(JSON.stringify(await card.drawn())).not.toMatch(/y{5000}/)
+  await card.press({ key: 'output' })
+  expect(JSON.stringify(await card.drawn())).toMatch(/y{5000}/)
+  await card.unmount()
 })
 
-test('a job stopped from the pane starts no turn, and the model is told', async ($, on) => {
-  const prompts: string[] = []
+for (const hangs of [false, true])
+  test(`a job stopped from the pane starts no turn, and the model is told${hangs ? ', also when it does not answer' : ''}`, async ($, on) => {
+    const prompts: string[] = []
+    const { process, clock } = fakeKernel(on, 'Bash', { command: 'slow' })
 
-  fakeKernel(on, 'Bash', { command: 'slow' })
-  on('agent.call', () => new Promise(() => {}))
-  on('ui.toast', () => ({ value: undefined }))
-  on('ui.status', () => ({ value: undefined }))
-  on('prompt.submit', (_, e) => {
-    prompts.push(e.text)
-    return { text: e.text }
+    process.hangs = hangs
+    on('agent.call', () => new Promise(() => {}))
+    on('ui.toast', () => ({ value: undefined }))
+    on('ui.status', () => ({ value: undefined }))
+    on('prompt.submit', (_, e) => {
+      prompts.push(e.text)
+      return { text: e.text }
+    })
+
+    const session = mock.session(on)
+
+    await runCell($, { background: true })
+
+    const ui = await $.ui.mount(PANE)
+
+    await ui.press({ key: 'stop-job1' })
+    if (hangs) {
+      await sleep(20)
+      await clock.advance(7000)
+    }
+    await until(() => session.appended().length > 0)
+    expect(JSON.stringify(session.appended())).toMatch(
+      /job1 ended \(the user stopped it\)/,
+    )
+    expect(prompts).toEqual([])
+    await ui.unmount()
   })
-
-  const session = mock.session(on)
-
-  await runCell($, { background: true })
-
-  const ui = await $.ui.mount(PANE)
-
-  await ui.press({ key: 'stop-job1' })
-  await sleep(20)
-  expect(JSON.stringify(session.appended())).toMatch(/job1 ended \(the user stopped it\)/)
-  expect(prompts).toEqual([])
-  await ui.unmount()
-})

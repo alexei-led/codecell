@@ -34,7 +34,7 @@ import traceback
 import types
 from pathlib import Path
 
-OUTPUT_LIMIT = 30_000  # characters returned to the model per cell
+OUTPUT_LIMIT = 30_000  # bytes returned to the model per cell
 KILL_GRACE = 5  # seconds a cell gets to unwind after an interrupt
 
 _requests = os.fdopen(os.dup(0), encoding="utf-8")
@@ -54,7 +54,7 @@ def _send(message):
 
 _is_job = os.environ.pop("CODECELL_JOB", None) is not None
 # Open for the life of the process, so no `with`. start.sh deletes the folder it is in.
-_capture = tempfile.NamedTemporaryFile(buffering=0, prefix="output-", delete=False)  # noqa: SIM115
+_capture = tempfile.NamedTemporaryFile(buffering=0, prefix="codecell-output-", delete=False)  # noqa: SIM115
 
 
 def _redirect_standard_streams():
@@ -190,7 +190,8 @@ def _run(cell):
             return True
         print(f"SystemExit: {exit_.code}")
     except KeyboardInterrupt:
-        print(f"Stopped: {_why(cell)}." + ("" if _is_job else " Variables are kept."))
+        if not cell.stopped_by:  # the code raised it
+            print("KeyboardInterrupt")
     except BaseException as error:
         _mend_streams()
         report = traceback.TracebackException.from_exception(error)
@@ -202,12 +203,13 @@ def _run(cell):
 
 def _finish(cell, ok, lost=False):
     output, size = _take_output()
+    if cell.stopped_by:  # said here, since the code can catch the interrupt
+        why = f"time limit of {cell.timeout:g} s" if cell.stopped_by == "timeout" else "interrupted"
+        fate = "The code ignored the interrupt, so the kernel restarts and variables are lost." if lost else ""
+        fate = fate or ("" if _is_job else "Variables are kept.")
+        output += "\n" * (output[-1:] not in ("", "\n")) + f"Stopped: {why}. {fate}".rstrip() + "\n"
     done = {"id": cell.id, "output": output, "ok": ok, "size": size, "stopped": cell.stopped_by, "lost": lost}
     _send({"type": "done", **done})
-
-
-def _why(cell):
-    return f"time limit of {cell.timeout:g} s" if cell.stopped_by == "timeout" else "interrupted"
 
 
 def _stop(cell, reason):
@@ -217,8 +219,6 @@ def _stop(cell, reason):
     for answer in list(_calls.values()):
         answer.put({"error": "the cell was stopped"})
     if not cell.done.wait(KILL_GRACE):
-        _mend_streams()
-        print(f"Stopped: {_why(cell)}. The code ignored the interrupt, so the kernel restarts and variables are lost.")
         _finish(cell, False, lost=True)
         os._exit(1)
 

@@ -38,7 +38,7 @@ In the code:
 
 Use Bash for a single plain command, such as git status or a test run.`
 
-const inputSchema = ({ timeout, maxTimeout }: Limits) => ({
+const inputSchema = ({ timeout, maxTimeout, backgroundTimeout }: Limits) => ({
   type: 'object',
   properties: {
     title: {
@@ -54,7 +54,7 @@ const inputSchema = ({ timeout, maxTimeout }: Limits) => ({
     },
     timeout: {
       type: 'number',
-      description: `Seconds of running time, not counting tool calls. Default ${timeout}, at most ${maxTimeout}`,
+      description: `Seconds of running time, not counting tool calls. Default ${timeout}, at most ${maxTimeout}. In the background both are ${backgroundTimeout}`,
     },
     background: {
       type: 'boolean',

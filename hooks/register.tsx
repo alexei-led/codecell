@@ -1,14 +1,22 @@
 import type { Register } from 'claude-code'
-import { reportLost, setTurnRunning } from './background'
+import { dropJobs, reportLost, setTurn } from './background'
 import { drawBand } from './band'
 import { steerBash } from './bash'
 import { drawCall, readVerbose } from './card'
 import { callCode, runCode, type Setup } from './code'
 import { readSandbox } from './kernel'
 import { readLimits } from './limits'
-import { clearProblem, publish, restore, setRunning, setSandbox, stopClock } from './live'
+import {
+  clearProblem,
+  forget,
+  publish,
+  restore,
+  setRunning,
+  setSandbox,
+  stopClock,
+} from './live'
 import { drawPane, openPane, PANE, pressKey, setFocused, setPane } from './pane'
-import { endTurn } from './pool'
+import { dropMain, endTurn } from './pool'
 import { BASH_NOTE, PROMPT } from './steer'
 import { codeTool, TOOL } from './tool'
 import { save } from './usage'
@@ -31,7 +39,10 @@ export const register: Register = (on, options) => {
     return { value: [...listed.value, codeTool(isSandboxed, limits)] }
   })
 
-  on('tool.call', { tool: TOOL }, ($, e, next) => callCode($, e, next))
+  on('tool.call', { tool: TOOL }, ($, e, next) => callCode($, e, next)).catch(
+    // Without an answer here, the engine would run the call without the hook.
+    (_, _e, next) => ({ deny: `The call failed: ${next.error.message ?? 'no reason'}` }),
+  )
 
   on('tool.run', { tool: TOOL }, ($, e, next) => runCode($, e, next, setup))
 
@@ -66,13 +77,22 @@ export const register: Register = (on, options) => {
     return next(e)
   })
 
+  // After a /clear or a /resume the process goes on with another conversation.
+  on('session.end', async ($, e, next) => {
+    if (e.reason === 'clear' || e.reason === 'resume') {
+      forget()
+      await Promise.all([dropJobs($), dropMain($)])
+    }
+    return next(e)
+  })
+
   on('turn.start', async (_, e, next) => {
-    if (!e.agentId) setTurnRunning(true)
+    if (!e.agentId) setTurn('running')
     return next(e)
   })
 
   on('turn.complete', async ($, e, next) => {
-    if (!e.agentId) setTurnRunning(false)
+    if (!e.agentId) setTurn(e.reason === 'aborted' ? 'aborted' : 'ended')
     await endTurn($, e.agentId)
     if (!e.agentId) {
       // What an aborted call left: its row, and a clock that no longer runs.
@@ -121,15 +141,15 @@ export const register: Register = (on, options) => {
     return set
   })
 
-  on('tool.call', { tool: 'Bash' }, ($, e, next) =>
-    steerBash($, e, next, options.steer, setup.broken),
-  )
+  on('tool.call', { tool: 'Bash' }, ($, e, next) => steerBash($, e, next, setup))
 
   if (options.steer === 'off') return
 
   on('prompt.compose', async (_, e, next) => {
     const { sections } = await next(e)
 
+    // A deny rule or `--tools` can hold it back.
+    if (!e.tools.includes(TOOL)) return { sections }
     return {
       sections: [
         ...sections,

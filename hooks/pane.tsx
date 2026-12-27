@@ -32,6 +32,8 @@ const KEYS = [
   ['x', 'stop the oldest job'],
   ['r', 'reset the idle interpreters'],
   ['d', 'dismiss a problem'],
+  ['t', 'in an open call: go to it in the transcript'],
+  ['c', 'in an open call: copy its code'],
 ]
 
 const shown = atom({ plugin: 'codecell', key: 'pane' } as const, { tab: 'now' })

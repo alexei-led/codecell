@@ -1,7 +1,7 @@
 import type { MatchedHook, PluginOptions } from 'claude-code'
 import type { Language } from '../types'
 import { startJob } from './background'
-import { emptyTally } from './bridge'
+import { emptyTally, type Tally } from './bridge'
 import { runCell } from './cell'
 import type { Job } from './jobs'
 import { describe, type Kernel, lastWords, readSandbox } from './kernel'
@@ -30,7 +30,8 @@ type Run = {
   id: string
   startedAt?: number
   usage: Partial<Usage>
-  refused?: string
+  /** Counts while the code runs, so that an aborted call has it too. */
+  tally?: Tally
   isJob?: boolean
 }
 const runs = new Map<string, Run>()
@@ -42,6 +43,22 @@ function noStart({ broken }: Setup, language: Language, why: string) {
   }
 }
 
+/** What is wrong with an input. The engine does not hold an added tool's to its schema. */
+function problemIn({
+  title,
+  code,
+  language = 'python',
+  background,
+  reset,
+}: CallHook[1]): string | undefined {
+  if (typeof code !== 'string') return '"code" is missing: the source to run.'
+  if (!LANGUAGES.includes(language)) return 'language is "python" or "ts".'
+  if (typeof (title ?? '') !== 'string') return 'title is a string.'
+  if ([background, reset].some(flag => typeof (flag ?? false) !== 'boolean'))
+    return 'background and reset are true or false.'
+  return undefined
+}
+
 /**
  * The model's call. Auto mode's server gives no verdict on the model's call of an
  * added tool, which refuses it. Made as the agent's call, it gets the local
@@ -51,10 +68,9 @@ export async function callCode($: CallHook[0], e: CallHook[1], next: CallHook[2]
   if (next.origin.plugin !== 'engine') return next(e)
 
   const { title, code, language = 'python', timeout, background, reset, agentId } = e
+  const problem = problemIn(e)
 
-  // The engine does not hold an added tool's input to its schema.
-  if (typeof code !== 'string') return { deny: '"code" is missing: the source to run.' }
-  if (!LANGUAGES.includes(language)) return { deny: 'language is "python" or "ts".' }
+  if (problem) return { deny: problem }
 
   const key = keyOf(agentId, language)
   const startedAt = Date.now()
@@ -72,6 +88,8 @@ export async function callCode($: CallHook[0], e: CallHook[1], next: CallHook[2]
       },
       { signal: next.signal },
     )
+    // A hook's refusal rejects. Thrown on, the engine would run the call without this hook.
+    .catch(error => ({ deny: describe(error) }))
     // A later tool.run without this hook around it starts its own.
     .finally(() => {
       if (runs.get(key) === run) runs.delete(key)
@@ -94,6 +112,7 @@ export async function callCode($: CallHook[0], e: CallHook[1], next: CallHook[2]
       runMs: run.startedAt && endedAt - run.startedAt,
       isSubagent: agentId !== undefined,
       ...run.usage,
+      ...(run.tally && inner(run.tally)),
       outcome: next.signal.aborted
         ? 'interrupted'
         : (run.usage.outcome ?? (run.startedAt ? 'error' : 'denied')),
@@ -105,7 +124,7 @@ export async function callCode($: CallHook[0], e: CallHook[1], next: CallHook[2]
       title: titleOf(title, code),
       code,
       output: text,
-      refused: run.refused,
+      refused: run.tally?.refused,
     })
   }
   if (!next.signal.aborted) await publish($)
@@ -153,9 +172,11 @@ export async function runCode(
         usage: run.usage,
       })
     } catch (error) {
+      if (next.signal.aborted) return { deny: 'Interrupted.' }
       return noStart(setup, language, describe(error))
     }
 
+    setup.broken.delete(language)
     run.isJob = true
     await publish($)
     return {
@@ -174,6 +195,9 @@ export async function runCode(
 
   const limit = limitFor(limits, timeout)
   const tally = emptyTally()
+
+  setup.broken.delete(language)
+  run.tally = tally
 
   if (!agentId)
     setRunning({
@@ -194,17 +218,19 @@ export async function runCode(
       outcome: outcomeOf(done),
       printedBytes: done?.size,
       isSandboxed: kernel.sandbox !== undefined,
-      ...inner(tally),
     })
-    run.refused = tally.refused
     if (!done || done.lost) await drop($, key)
     if (!done) {
       const why = kernel.isStoppedByUser
         ? 'The user stopped this run. It did not answer, so its'
         : `The ${language} process ended, and its`
+      // Nobody reads from an idle one, so its end shows only now.
+      const said =
+        lastWords(kernel) ||
+        (kernel.cells > 1 ? 'It can have ended before this code ran.' : '')
 
       return {
-        deny: `${why} variables are lost. The next call starts a new one. ${lastWords(kernel)}`.trim(),
+        deny: `${why} variables are lost. The next call starts a new one. ${said}`.trim(),
       }
     }
 
@@ -215,7 +241,7 @@ export async function runCode(
 
     const ending = kernel.isStoppedByUser
       ? '\nThe user stopped this run.'
-      : done.ok || done.stopped
+      : done.ok || done.stopped || done.lost
         ? ''
         : '\n(What ran before the error stays. Fix it and run only the rest.)'
 

@@ -22,7 +22,7 @@ The mod makes each inner call with `$.agent.call`, as the agent's own call. It r
 
 Before you decide, know this:
 
-- Rules and hooks for `Bash` do not cover plain code. If you deny a command in `Bash` because it must never run, also deny `Code`, or use the sandbox. Add `Code` to the matchers of your hooks.
+- Rules and hooks for `Bash` do not cover plain code. If you deny a command in `Bash` because it must never run, also deny `Code`, or use the sandbox. With `Code` denied, the mod no longer sends inline scripts from Bash to it. Add `Code` to the matchers of your hooks.
 - `Code` in `permissions.allow` allows all plain code with no prompt, and in auto mode the classifier does not see it.
 - The first call starts the Python of the project (`.python-version`, `.venv`) or Bun with the `bunfig.toml` of the project. The dialog shows the code, not these files. So allow `Code` only in a folder that you trust. To use one fixed Python, set the `python` option to an absolute path.
 - The interpreter gets the same environment variables as Bash, secrets included.
@@ -35,10 +35,10 @@ Before you decide, know this:
 - On but not available: the interpreter does not start.
 - Off (the default): nothing limits plain code. The `/codecell` pane shows `sandbox off`, and the tool description tells Claude not to use plain code to get what a rule denies. This is an instruction, not a control.
 
-If you turn the sandbox on or change its settings, the next call restarts the interpreter. Two things keep the old limits: a background job that already runs, and an interpreter after a change of `permissions` rules. Stop the job, or reset the interpreter, in `/codecell`.
+If you turn the sandbox on or off or change its settings, the next call restarts the interpreter. Two things keep the old limits: a background job that already runs, and an interpreter after a change of `permissions` rules. Stop the job, or reset the interpreter, in `/codecell`.
 
 ## Auto mode and February 16, 2027
 
 Claude Code's server gives no verdict on a call of a tool that a mod adds under a plain name. The mod gets a verdict by making the call again through `$.agent.call`, which uses Claude Code's own classifier requests.
 
-Anthropic [announced conditions under which those requests end](https://code.claude.com/docs/en/auto-mode-classifier-billing#when-the-fallback-ends) from February 16, 2027 (18:00 UTC). The page does not mention mods. So, without a sandbox, expect permission prompts or denials from that date. This is our reading, not a test. Test before the date.
+Anthropic [announced conditions under which those requests end](https://code.claude.com/docs/en/auto-mode-classifier-billing#when-the-fallback-ends) from February 16, 2027 (18:00 UTC). The page does not mention mods. So expect permission prompts or denials from that date. This is our reading, not a test. Test before the date.

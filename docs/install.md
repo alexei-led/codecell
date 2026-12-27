@@ -82,7 +82,7 @@ The command of the `python` and `bun` options is split at spaces and runs withou
 | `hint` | hint | hint | yes |
 | `off` | nothing | nothing | no |
 
-A hint appears on the first and then on each fifth such command. Subagents get no refusals and no hints.
+A hint appears on the first and then on each fifth such command. Subagents get no refusals and no hints. Neither does a session that cannot run `Code`: a rule denies it, `--tools` leaves it out, or `claude -p` has no allow rule for it.
 
 ## Tune
 

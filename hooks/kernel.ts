@@ -14,6 +14,8 @@ export type Kernel = {
   /** A background job's output file. */
   output?: string
   settling?: Promise<boolean>
+  /** Settles once all that was sent has gone out. */
+  sent?: Promise<unknown>
 }
 
 /** What the mod sends. python.py describes both directions. */
@@ -131,24 +133,52 @@ export async function openKernel(
   }
 }
 
-/** Why the kernel ended, as far as it said. python.py's last timer lists every thread. */
+/**
+ * Why the kernel ended, as far as it said, and the end of what its cell had printed.
+ * python.py's last timer lists every thread. start.sh adds the output.
+ */
 export function lastWords({ errors }: Kernel) {
-  const [at] = /"<cell \d+>", line \d+/.exec(errors) ?? []
+  const [said = '', ...printed] = errors.split(/^--- printed ---\n/m)
+  const [at] = /"<cell \d+>", line \d+/.exec(said) ?? []
+  const why =
+    said.includes('(most recent call first)') && at
+      ? `The code blocked Python past its time limit, at ${at}.`
+      : said.trim()
+  const output = printed.join('').trimEnd()
 
-  return errors.includes('(most recent call first)') && at
-    ? `The code blocked Python past its time limit, at ${at}.`
-    : errors.trim()
+  return [why, output && `The end of what it had printed:\n${output}`]
+    .filter(Boolean)
+    .join('\n')
 }
+
+// Kernels not known to be closed: the `$` calls of an aborted call reject.
+const unclosed = new Set<Kernel>()
 
 export async function closeKernel($: EngineInterface, kernel: Kernel) {
-  await $.process.close({ token: kernel.token }).catch(() => {})
+  unclosed.add(kernel)
+  await $.process.close({ token: kernel.token }).then(
+    () => unclosed.delete(kernel),
+    () => {},
+  )
 }
 
-export async function send($: EngineInterface, kernel: Kernel, message: Request) {
-  await $.process.send({
-    token: kernel.token,
-    text: `${JSON.stringify(message)}\n`,
-  })
+/** Closes what aborted calls could not. One try: some have ended by themselves. */
+export async function closeLeft($: EngineInterface) {
+  const left = [...unclosed]
+
+  unclosed.clear()
+  await Promise.all(left.map(({ token }) => $.process.close({ token }).catch(() => {})))
+}
+
+/** One message at a time, since the engine rejects a send when too many wait. */
+export function send($: EngineInterface, kernel: Kernel, message: Request) {
+  const text = `${JSON.stringify(message)}\n`
+  const sent = (kernel.sent ?? Promise.resolve()).then(() =>
+    $.process.send({ token: kernel.token, text }),
+  )
+
+  kernel.sent = sent.catch(() => {})
+  return sent
 }
 
 /** The kernel's next message, or undefined once it has exited. */
@@ -171,18 +201,25 @@ export async function receive(
     if ('exit' in piece) return undefined
     if (!('text' in piece)) continue
     if (piece.stream === 'stdout') kernel.pending += piece.text
-    else kernel.errors = (kernel.errors + piece.text).slice(-2000)
+    else kernel.errors = (kernel.errors + piece.text).slice(-12_000)
   }
 }
 
-/** The user's or the code's stop. A kernel that does not answer it is closed. */
+/**
+ * The user's or the code's stop. A kernel that does not answer it is ended, by a
+ * signal: start.sh then still hands over what the cell printed.
+ */
 export async function interrupt($: EngineInterface, kernel: Kernel) {
-  const { cells } = kernel
+  const { cells, token } = kernel
 
-  await send($, kernel, { type: 'interrupt' })
+  // First, since a blocked kernel can hold up the send.
   $.clock.after(STOP_MS, () => {
-    if (kernel.isBusy && kernel.cells === cells) void closeKernel($, kernel)
+    if (kernel.isBusy && kernel.cells === cells)
+      void $.process
+        .signal({ token, signal: 'SIGTERM' })
+        .catch(() => closeKernel($, kernel))
   })
+  await send($, kernel, { type: 'interrupt' })
 }
 
 async function stopCell($: EngineInterface, kernel: Kernel) {
@@ -214,7 +251,8 @@ async function stopCell($: EngineInterface, kernel: Kernel) {
  * code can block the kernel, and an abort can land before the cell got there.
  */
 export async function settle($: EngineInterface, kernel: Kernel) {
-  kernel.settling ??= within($, STOP_MS, stopCell($, kernel)).then(Boolean)
+  // It rejects when the call that waits here is aborted too.
+  kernel.settling ??= within($, STOP_MS, stopCell($, kernel)).then(Boolean, () => false)
 
   const isKept = await kernel.settling
 

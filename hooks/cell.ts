@@ -1,6 +1,7 @@
 import type { EngineInterface } from 'claude-code'
 import { runTool, type Tally, type ToolReply } from './bridge'
 import {
+  closeKernel,
   type Done,
   describe,
   type Kernel,
@@ -31,7 +32,8 @@ async function answer(
       type: 'result',
       id: call.id,
       error: describe(error),
-    }).catch(() => {})
+      // Without an answer the code would wait for good.
+    }).catch(() => (signal.aborted ? undefined : closeKernel($, kernel)))
   }
 }
 

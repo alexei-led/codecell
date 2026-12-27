@@ -17,8 +17,8 @@
 
 | | Code Mode | codecell |
 | --- | --- | --- |
-| Enable | `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1`, then confirm once. A project's settings cannot set it | Load a local folder. Needs uv or `python3`, Bun for TypeScript |
-| Status | "experimental and off by default. It may change or be removed in any release" | Experimental mod, tested on macOS only |
+| Enable | `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1`, then confirm once. A project's settings cannot set it | Install the plugin from its marketplace. Needs uv or `python3`, Bun for TypeScript |
+| Status | "experimental and off by default. It may change or be removed in any release" | Experimental mod, tested on macOS and Linux |
 | Languages | JavaScript | Python, TypeScript, JavaScript |
 | Project packages | Not documented | uv environment, `node_modules`. Installs nothing |
 | State between calls | Yes | Yes, one interpreter per language |
@@ -27,7 +27,7 @@
 | Esc | Stops the code. Changes from finished calls stay | Stops the code. Python keeps variables. TypeScript loses them |
 | Sandbox | Shell commands of the code only. The JavaScript runs outside | The interpreter too, when `sandbox` is on. When off, plain code is not checked |
 | Tool call rules | `deny` and `ask` rules and hooks apply under the tool's name | The same for `bash()` and `tool()`. Not for `open()` or `subprocess` |
-| Auto mode | Reviews each piece of code, not each tool call. Does not see run-time values | Checks each tool call too, and the script unless the sandbox lets it run unasked. [Date risk](permissions.md#auto-mode-and-february-16-2027) |
+| Auto mode | Reviews each piece of code, not each tool call. Does not see run-time values | Checks the script and each tool call too, also in a sandbox. [Date risk](permissions.md#auto-mode-and-february-16-2027) |
 | Models | Opus 5.5, Sonnet 5.5, Haiku 5.5, Fable 5.2 or later | No model check |
 | Providers | Claude subscription, Console, Bedrock, Vertex, Foundry. Not through a gateway | Tested with one non-Claude model through a local proxy |
 | Surfaces | Interactive terminal session | Ran in the terminal and `claude -p` |

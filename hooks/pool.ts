@@ -1,6 +1,13 @@
 import type { EngineInterface, PluginOptions } from 'claude-code'
 import type { Language } from '../types'
-import { closeKernel, interrupt, type Kernel, openKernel, settle } from './kernel'
+import {
+  closeKernel,
+  closeLeft,
+  interrupt,
+  type Kernel,
+  openKernel,
+  settle,
+} from './kernel'
 
 export const LANGUAGES: Language[] = ['python', 'ts']
 
@@ -50,10 +57,9 @@ export async function acquire(
   await settleCell($, key)
 
   let kernel = kernels.get(key)
-  // Started before the user turned the sandbox on or changed its settings.
-  const isExposed = sandbox !== undefined && kernel?.sandbox !== sandbox
 
-  if (kernel && (reset || isExposed)) {
+  // Or the user changed the sandbox settings since it started.
+  if (kernel && (reset || kernel.sandbox !== sandbox)) {
     await drop($, key)
     kernel = undefined
     if (!reset) lostState.set(key, 'restarted')
@@ -81,6 +87,15 @@ export async function endTurn($: EngineInterface, agentId: string | undefined) {
     if (agentId) await drop($, key)
     else await settleCell($, key)
   }
+  await closeLeft($)
+}
+
+/** The next conversation in this process starts without the last one's variables. */
+export async function dropMain($: EngineInterface) {
+  const keys = LANGUAGES.map(language => keyOf(undefined, language))
+
+  await Promise.all(keys.map(key => drop($, key)))
+  for (const key of keys) lostState.delete(key)
 }
 
 /** The main conversation's interpreters that hold variables and run nothing. */

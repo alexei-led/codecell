@@ -17,7 +17,6 @@ import {
   writeSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { createInterface } from 'node:readline'
 
 const OUTPUT_LIMIT = 30_000 // bytes returned to the model per cell
 
@@ -97,7 +96,8 @@ function keepTempFolder() {
 }
 
 worker.onmessage = ({ data }) => {
-  if (data.type === 'done') return finish(data.ok)
+  if (data?.type === 'done') return finish(data.ok)
+  if (data?.type !== 'call') return // a cell's own postMessage
   waiting.add(data.id)
   send(data)
 }
@@ -116,17 +116,30 @@ setInterval(() => {
   if (cell && cell.used > cell.timeout * 1000) stop('timeout')
 }, 100)
 
-createInterface({ input: createReadStream('', { fd: 4 }) })
-  .on('line', line => {
-    const request = JSON.parse(line)
+function receive(line: string) {
+  const request = JSON.parse(line)
 
-    if (request.type === 'interrupt') return stop('interrupted')
-    if (request.type === 'result') waiting.delete(request.id)
-    if (request.type === 'exec') {
-      keepTempFolder()
-      cell = { id: request.id, timeout: request.timeout, used: 0 }
+  if (request.type === 'interrupt') return stop('interrupted')
+  if (request.type === 'result') waiting.delete(request.id)
+  if (request.type === 'exec') {
+    keepTempFolder()
+    cell = { id: request.id, timeout: request.timeout, used: 0 }
+  }
+  worker.postMessage(request)
+}
+
+// Not node:readline: it also ends a line at U+2028, which JSON text can hold.
+let pieces: string[] = []
+
+createReadStream('', { fd: 4, encoding: 'utf8' })
+  .on('data', chunk => {
+    const [rest = '', ...next] = String(chunk).split('\n')
+
+    pieces.push(rest)
+    for (const piece of next) {
+      receive(pieces.join(''))
+      pieces = [piece]
     }
-    worker.postMessage(request)
   })
   .on('close', () => process.exit(0)) // the mod is gone
 

@@ -78,14 +78,14 @@ class Kernel:
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE if pipe_errors else None,
-            text=True,
+            encoding="utf-8",
             cwd=cwd,
         )
         self.cells = 0
         self.ready = json.loads(self.process.stdout.readline())
 
     def send(self, message):
-        self.process.stdin.write(json.dumps(message) + "\n")
+        self.process.stdin.write(json.dumps(message, ensure_ascii=False) + "\n")
         self.process.stdin.flush()
 
     def run(self, cell):
@@ -207,7 +207,7 @@ SCENARIOS = {
     },
     "a syntax error is reported": {
         "py": [Cell("y =", ok=False, has=("SyntaxError",), lacks=("python.py",))],
-        "ts": [Cell("const = 1", ok=False, has=("error",), lacks=("bun-worker",))],
+        "ts": [Cell("for (const x of [1,2) { }", ok=False, has=('Expected "]"',), lacks=("bun-worker",))],
     },
     "the project's own modules import": {
         "py": [Cell("import local; local.NAME", "'local'\n")],
@@ -230,6 +230,11 @@ SCENARIOS = {
     "jobs() and stop() reach the mod": {
         "py": [Cell("print(jobs(), stop('job1'))", "['@jobs'] @stop\n", reply=echo)],
         "ts": [Cell("console.log(JSON.stringify(await jobs()), await stop('job1'))", '["@jobs"] @stop\n', reply=echo)],
+    },
+    # JSON leaves U+2028 as it is, and some readers end a line there.
+    "a line separator in code and results is text": {
+        "py": [Cell("print(len(bash('a\u2028b')), len('\u2028'))", "7 1\n")],
+        "ts": [Cell("console.log((await bash('a\u2028b')).length, '\u2028'.length)", "7 1\n")],
     },
     "a refused tool call raises ToolError": {
         "py": [Cell("try:\n    bash('x')\nexcept ToolError as e:\n    print(e)", "Bash: denied\n", reply=refused)],
@@ -298,6 +303,28 @@ SCENARIOS = {
                 timeout=0.3,
                 has=("kernel restarts",),
             )
+        ]
+    },
+    "code that catches the interrupt is still said to be stopped": {
+        "py": [
+            Cell(
+                "import time\ntry: time.sleep(9)\nexcept KeyboardInterrupt: print('half', end='')",
+                "half\nStopped: time limit of 0.3 s. Variables are kept.\n",
+                stopped="timeout",
+                timeout=0.3,
+            )
+        ]
+    },
+    "a cell's own messages are not the protocol": {
+        "ts": [
+            Cell("postMessage(null); postMessage({ progress: 1 }); await Bun.sleep(20); 1", "1\n"),
+            Cell(
+                "postMessage({}); await Bun.sleep(50); while (true) {}",
+                ok=False,
+                stopped="timeout",
+                lost=True,
+                timeout=0.3,
+            ),
         ]
     },
     "an interrupt also ends threads that wait on a tool": {
@@ -393,6 +420,20 @@ def test_a_time_limit_ends_code_that_blocks_python(project):
     kernel.send({"type": "exec", "id": 1, "code": code, "timeout": 0.1})
     assert kernel.process.wait(HANG) == 1
     assert '"<cell 1>", line 2' in kernel.process.stderr.read()
+
+
+@pytest.mark.parametrize(
+    ("language", "code"),
+    [
+        ("py", "import os\nprint('half', flush=True)\nos._exit(0)"),
+        ("ts", "console.log('half'); process.kill(process.pid, 'SIGKILL')"),
+    ],
+)
+def test_what_a_cell_printed_survives_its_interpreter(project, language, code):
+    kernel = Kernel(language, project, pipe_errors=True)
+    kernel.send({"type": "exec", "id": 1, "code": code, "timeout": 9})
+    kernel.process.wait(HANG)
+    assert kernel.process.stderr.read().endswith("--- printed ---\nhalf\n")
 
 
 @pytest.mark.parametrize(

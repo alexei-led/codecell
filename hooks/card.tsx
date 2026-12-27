@@ -29,8 +29,8 @@ const isAllShown = (isExpanded: boolean | undefined, canClick: boolean) =>
 
 const RUNNING_LINES = 8
 const OUTPUT_LINES = 12
-// Longer lines wrap, so a folded output also has a limit in rows.
-const OUTPUT_ROWS = 16
+// Longer lines wrap, so a folded output also has a limit in characters.
+const OUTPUT_CHARS = 1200
 const amount = (chars: number) =>
   chars < 1000 ? String(chars) : `${Math.round(chars / 1000)}k`
 
@@ -50,8 +50,9 @@ export const factsOf = (call: Call) =>
 type Shown = { from: number; count: number }
 
 /**
- * The lines of code a card shows: the start while it runs, the failing line after
- * a failure, none after a success. Code of a few lines always shows.
+ * The lines of code a card shows: the start while it runs, the failing line after a
+ * failure in Python, else none. A TypeScript error quotes its line in the output.
+ * Code of a few lines always shows.
  */
 export function foldOf(
   lines: number,
@@ -68,13 +69,10 @@ export function foldOf(
 export async function drawCall($: EngineInterface, e: RenderInput<'ToolUse'>) {
   const { Box, Button, Code, Text } = $.ui.resolve(e)
   const { isErrored, isExpanded, output, tool_use_id: id } = e.props
-  const input = e.props.input as {
-    code?: string
-    language?: string
-    background?: boolean
-    title?: string
-  }
-  const code = input.code ?? ''
+  const input = e.props.input as Record<string, unknown>
+  // The model can send another type, which the call's hook refuses.
+  const code = typeof input.code === 'string' ? input.code : ''
+  const title = typeof input.title === 'string' ? input.title : undefined
   // `isRunning` is false while this mod's tool.call hook holds the call.
   const isRunning = output === undefined && !isErrored
   const live = isRunning ? await readView($) : undefined
@@ -97,12 +95,16 @@ export async function drawCall($: EngineInterface, e: RenderInput<'ToolUse'>) {
   const { from, count } = isOpen ? { from: 0, count: source.length } : fold
   const hidden = source.length - count
   // The end of an error says what failed.
-  const shown = isOpen
+  const lines = isOpen
     ? printed
     : isFailed
       ? printed.slice(-OUTPUT_LINES)
       : printed.slice(0, OUTPUT_LINES)
-  const cut = printed.length - shown.length
+  const cut = printed.length - lines.length
+  const text = lines.join('\n')
+  const shown = isOpen || isFailed ? text : text.slice(0, OUTPUT_CHARS)
+  const more =
+    cut > 0 ? plural(cut, 'more line') : shown.length < text.length ? 'more' : undefined
 
   const toggle = (key: string, label: string) =>
     canClick ? (
@@ -140,7 +142,7 @@ export async function drawCall($: EngineInterface, e: RenderInput<'ToolUse'>) {
     >
       <Box justifyContent="space-between" gap={2}>
         <Text wrap="truncate">
-          <Text color={color}>⏺</Text> <Text bold>Code</Text> {titleOf(input.title, code)}
+          <Text color={color}>⏺</Text> <Text bold>Code</Text> {titleOf(title, code)}
         </Text>
         <Box flexShrink={0}>
           <Text dimColor>{kind.filter(Boolean).join(' · ')}</Text>
@@ -164,12 +166,8 @@ export async function drawCall($: EngineInterface, e: RenderInput<'ToolUse'>) {
       {isOpen && canClick && fold.count < source.length && toggle('code', '▾ show less')}
       {count > 0 && printed.length > 0 && <Text> </Text>}
       {isFailed && cut > 0 && toggle('output', `▸ ${plural(cut, 'line')} above`)}
-      {printed.length > 0 && (
-        <Text maxLines={isOpen || isFailed ? undefined : OUTPUT_ROWS}>
-          {shown.join('\n')}
-        </Text>
-      )}
-      {!isFailed && cut > 0 && toggle('output', `▸ ${plural(cut, 'more line')}`)}
+      {printed.length > 0 && <Text>{shown}</Text>}
+      {!isFailed && more && toggle('output', `▸ ${more}`)}
       {facts && <Text dimColor>{facts}</Text>}
     </Box>
   )
