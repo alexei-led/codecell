@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.1 (2026-12-27)
+
+- The model names the language in each `Code` call: `language` is required, and the tool's text no longer presents Python as the default. A call without it still runs as Python.
+- The tool's text says whether Python and Bun are here, so that the model can choose. The mod looks them up with `command -v`, once for a conversation, which runs neither.
+- The tool's text and the `code-patterns` skill compare Python and TypeScript side by side and prefer neither.
+- The tool's text asks for lean code: no comments, short names, built-ins, bare output. Code that the model writes into project files still follows the project's style.
+
 ## 0.5.0 (2026-12-27)
 
 First public release. It needs Claude Code 2.1.358 or later, uv or `python3`, and Bun for TypeScript.

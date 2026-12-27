@@ -1,6 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import { settle } from '../hooks/kernel'
 import { readLimits } from '../hooks/limits'
+import { findRuntimes } from '../hooks/runtimes'
 import { steer } from '../hooks/steer'
 import { codeTool } from '../hooks/tool'
 import { endTurn, fakeKernel, runCell, sleep, until, usageLog } from './fake-kernel'
@@ -174,6 +175,33 @@ test('a background run returns at once and its output comes as a message', async
 // turn the sandbox on, so that is no reason to leave it out.
 test('Code asks for permission, in a sandbox too', () => {
   expect(codeTool(readLimits({})).isDestructive).toBe(true)
+})
+
+test('the tool’s text names what is here, and nothing about a lookup that failed', async () => {
+  const cases: [(number | 'fails')[], string][] = [
+    [[0, 0], 'Available here: python, ts (Bun).'],
+    [[0, 1], 'Available here: python. Not found here: ts (Bun).'],
+    [[1, 'fails'], 'Not found here: python.'],
+    [['fails', 'fails'], ''],
+  ]
+
+  for (const [[python, bun], line] of cases) {
+    const $ = {
+      process: {
+        run: async (argv: readonly string[]) => {
+          const exitCode = argv[4] === 'bun' ? bun : python
+          if (exitCode === 'fails') throw new Error('timed out')
+          return { exitCode }
+        },
+      },
+      session: { root: async () => '/project' },
+    } as never
+
+    expect(await findRuntimes($, {})).toBe(line)
+  }
+  expect(codeTool(readLimits({}), 'Available here: python.').description).toContain(
+    'Available here: python.',
+  )
 })
 
 test('only commands that code replaces are steered', () => {
