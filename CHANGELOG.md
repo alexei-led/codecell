@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.4 (2026-12-27)
 
 - New option `use`: how much Claude is told to use `Code`, with the levels `low`, `balanced`, `high` and `max`. The default is `balanced`: `Code` for loops, parsing, counts, joins, many similar calls, several edits with their check, and long output; Bash for plain commands, Read for files, Edit for a single change. For the text of 0.5.3, set `use` to `high`.
 - `steer` has a new default, `auto`, which follows `use`. By default Bash no longer refuses inline Python and JavaScript; it hints when a command starts with it. `deny` works as before for inline code. `off` no longer removes the text about `Code` from the system prompt: set `use` to `low` for that.
