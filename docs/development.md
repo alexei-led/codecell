@@ -2,25 +2,27 @@
 
 ## Layout
 
-| Path | Content |
-| --- | --- |
-| `.claude-plugin/plugin.json` | Manifest and options |
-| `hooks/` | The mod: TypeScript |
-| `kernel/` | The interpreters: Python and Bun |
-| `skills/code-patterns/` | The skill for Claude |
-| `tests/` | Mod tests (`*.test.ts`) and interpreter tests (`kernels.py`) |
-| `types/` | Types of the mod's stored values |
-| `scripts/` | Usage report, diagrams, screenshots |
-| `docs/` | These pages |
+| Path                         | Content                                                      |
+| ---------------------------- | ------------------------------------------------------------ |
+| `.claude-plugin/plugin.json` | Manifest and options                                         |
+| `hooks/`                     | The mod: TypeScript                                          |
+| `kernel/`                    | The interpreters: Python and Bun                             |
+| `skills/code-patterns/`      | The skill for Claude                                         |
+| `tests/`                     | Mod tests (`*.test.ts`) and interpreter tests (`kernels.py`) |
+| `types/`                     | Types of the mod's stored values                             |
+| `scripts/`                   | Usage report, diagrams, screenshots                          |
+| `docs/`                      | These pages                                                  |
 
 ## Make targets
 
-| Target | Does |
-| --- | --- |
-| `make check` | Biome, Ruff, ty, ShellCheck, `tsc`, `claude plugin validate`, links in the docs, workflows. Under 3 s when warm |
-| `make fix` | Format and apply safe fixes |
-| `make test` | The mod against Claude Code's engine, then both interpreters over their pipes |
-| `make all` | `check` and `test` |
+| Target       | Does                                                                                                                                          |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `make check` | Biome, Ruff, ty, ShellCheck, shfmt, Prettier for Markdown, `tsc`, `claude plugin validate`, links in the docs, workflows. Under 3 s when warm |
+| `make fix`   | Format and apply safe fixes                                                                                                                   |
+| `make test`  | The mod against Claude Code's engine, then both interpreters over their pipes                                                                 |
+| `make all`   | `check` and `test`                                                                                                                            |
+| `make smoke` | Opt-in: one short session of real Claude Code, to see that a deny rule and a hook's refusal hold. Uses a few Haiku turns                      |
+| `make hooks` | Turn on the pre-commit hook in this clone: gitleaks scans the staged changes for secrets                                                      |
 
 You need `bun`, `uv` and `claude`. `make` gets the other tools at pinned versions, and Renovate updates the pins. The type check uses `.claude-plugin/types/`, which Claude Code writes when it loads the mod. Without it, `scripts/types.sh` gets the types that Anthropic publishes.
 
@@ -49,9 +51,9 @@ uv run scripts/usage.py --days 7 --by model
 
 The pictures in `docs/assets/` describe what the code does. Change them together with the code.
 
-| Command | Writes | Needs |
-| --- | --- | --- |
-| `uv run scripts/diagrams.py` | the hero and the three diagrams, light and dark | standard library |
+| Command                         | Writes                                                    | Needs                                      |
+| ------------------------------- | --------------------------------------------------------- | ------------------------------------------ |
+| `uv run scripts/diagrams.py`    | the hero and the three diagrams, light and dark           | standard library                           |
 | `uv run scripts/screenshots.py` | the four screenshots, from a real session (4 Haiku turns) | `rsvg-convert` and the JetBrains Mono font |
 
 Look at each screenshot before you commit it. The Mermaid sources of the diagrams are in `docs/assets/src/`. Each picture in the Markdown pages has an HTML comment with the same facts as text. Change the comment with the picture.

@@ -1,7 +1,22 @@
-# Laid by Claude Code when it loads the mod
-.claude-plugin/types/
-__pycache__/
-node_modules/
-# revmux keeps its review archive here; a project profile would be versioned.
+# Secrets. An example without values can go in .env.example.
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Local settings and agent state. A revmux profile would be versioned.
+.claude/settings.local.json
 .revmux/*
 !.revmux/profile.md
+
+# Types that Claude Code writes when it loads the mod, or scripts/types.sh
+.claude-plugin/types/
+
+# Dependencies and caches
+node_modules/
+__pycache__/
+.ruff_cache/
+
+# macOS
+.DS_Store

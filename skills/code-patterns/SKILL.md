@@ -7,12 +7,12 @@ description: Patterns, traps and a standard-library cheat sheet for the Code too
 
 ## Pick the tool
 
-| Task | Use |
-| --- | --- |
-| One command: git, a build, a test run | Bash |
-| Read a file that you must see whole | Read |
-| Change a source file | Edit, so the user sees a diff |
-| Loop, parse, count, join, several dependent calls | Code |
+| Task                                              | Use                           |
+| ------------------------------------------------- | ----------------------------- |
+| One command: git, a build, a test run             | Bash                          |
+| Read a file that you must see whole               | Read                          |
+| Change a source file                              | Edit, so the user sees a diff |
+| Loop, parse, count, join, several dependent calls | Code                          |
 
 ## Work pattern
 
@@ -49,43 +49,43 @@ Background job (`background: true`): put everything the job needs in its code, b
 
 ## Traps
 
-| Trap | Do this |
-| --- | --- |
-| `bash("x")` as the last expression prints a quoted string with `\n` escapes | `print(bash("x"))`, or `console.log` |
-| Another plugin can shorten what `bash()` and `tool()` return | If a count looks too low, compare `len(out)` with the source |
-| `tool("Read", ...)` returns text with line numbers | Use `.data["file"]["content"]`, or `open()` |
-| Esc or the time limit: Python keeps variables, TypeScript loses them | Keep expensive TypeScript steps short, or use Python |
-| Output over 30,000 bytes: the middle is cut | Print less |
-| `ModuleNotFoundError` / `Cannot find package` | The mod installs nothing. Use the standard library, or ask the user. Do not install a package for one script |
-| A temporary file in the project | Write it to `tempfile.gettempdir()` or `os.tmpdir()`: deleted with the interpreter. Another interpreter has another folder |
-| `BrokenProcessPool`, or `multiprocessing` never ends | Another process cannot find a function of a cell. Write the function to a module in `tempfile.gettempdir()`, add the folder to `sys.path` and import it |
-| Code failed in the middle | What ran before the error stays. Fix it and run only the rest |
-| Imports of loose modules resolve from the session's working folder | Run from the project root, or use the installed package |
-| `csv` needs `newline=""`; `tomllib` needs a binary file | See the table below |
+| Trap                                                                        | Do this                                                                                                                                                 |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bash("x")` as the last expression prints a quoted string with `\n` escapes | `print(bash("x"))`, or `console.log`                                                                                                                    |
+| Another plugin can shorten what `bash()` and `tool()` return                | If a count looks too low, compare `len(out)` with the source                                                                                            |
+| `tool("Read", ...)` returns text with line numbers                          | Use `.data["file"]["content"]`, or `open()`                                                                                                             |
+| Esc or the time limit: Python keeps variables, TypeScript loses them        | Keep expensive TypeScript steps short, or use Python                                                                                                    |
+| Output over 30,000 bytes: the middle is cut                                 | Print less                                                                                                                                              |
+| `ModuleNotFoundError` / `Cannot find package`                               | The mod installs nothing. Use the standard library, or ask the user. Do not install a package for one script                                            |
+| A temporary file in the project                                             | Write it to `tempfile.gettempdir()` or `os.tmpdir()`: deleted with the interpreter. Another interpreter has another folder                              |
+| `BrokenProcessPool`, or `multiprocessing` never ends                        | Another process cannot find a function of a cell. Write the function to a module in `tempfile.gettempdir()`, add the folder to `sys.path` and import it |
+| Code failed in the middle                                                   | What ran before the error stays. Fix it and run only the rest                                                                                           |
+| Imports of loose modules resolve from the session's working folder          | Run from the project root, or use the installed package                                                                                                 |
+| `csv` needs `newline=""`; `tomllib` needs a binary file                     | See the table below                                                                                                                                     |
 
 ## Standard library first
 
 Python:
 
-| Need | Code |
-| --- | --- |
-| Git-tracked files | `bash("git ls-files").splitlines()` |
-| JSONL | `[json.loads(l) for l in open(p, encoding="utf-8")]` |
-| CSV with quoted fields | `csv.DictReader(open(p, newline="", encoding="utf-8"))` |
-| TOML (3.11+) | `tomllib.load(open(p, "rb"))` |
-| Top N | `collections.Counter(keys).most_common(5)` |
-| p95, linear | `statistics.quantiles(xs, n=20, method="inclusive")[18]` |
-| Function names | `[n.name for n in ast.walk(ast.parse(src)) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]` |
-| SQLite, read-only | `sqlite3.connect(f"file:{p}?mode=ro", uri=True)` |
+| Need                   | Code                                                                                                   |
+| ---------------------- | ------------------------------------------------------------------------------------------------------ |
+| Git-tracked files      | `bash("git ls-files").splitlines()`                                                                    |
+| JSONL                  | `[json.loads(l) for l in open(p, encoding="utf-8")]`                                                   |
+| CSV with quoted fields | `csv.DictReader(open(p, newline="", encoding="utf-8"))`                                                |
+| TOML (3.11+)           | `tomllib.load(open(p, "rb"))`                                                                          |
+| Top N                  | `collections.Counter(keys).most_common(5)`                                                             |
+| p95, linear            | `statistics.quantiles(xs, n=20, method="inclusive")[18]`                                               |
+| Function names         | `[n.name for n in ast.walk(ast.parse(src)) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]` |
+| SQLite, read-only      | `sqlite3.connect(f"file:{p}?mode=ro", uri=True)`                                                       |
 
 TypeScript (Bun):
 
-| Need | Code |
-| --- | --- |
-| Glob | `await Array.fromAsync(new Bun.Glob("**/*.ts").scan({ cwd: "." }))` |
-| YAML, TOML, JSONL | `Bun.YAML.parse(s)`, `Bun.TOML.parse(s)`, `Bun.JSONL.parse(s)` |
-| Group rows | `Object.groupBy(rows, r => r.route)` |
-| HTTP with timeout | `await fetch(url, { signal: AbortSignal.timeout(5000) })` |
+| Need              | Code                                                                                                    |
+| ----------------- | ------------------------------------------------------------------------------------------------------- |
+| Glob              | `await Array.fromAsync(new Bun.Glob("**/*.ts").scan({ cwd: "." }))`                                     |
+| YAML, TOML, JSONL | `Bun.YAML.parse(s)`, `Bun.TOML.parse(s)`, `Bun.JSONL.parse(s)`                                          |
+| Group rows        | `Object.groupBy(rows, r => r.route)`                                                                    |
+| HTTP with timeout | `await fetch(url, { signal: AbortSignal.timeout(5000) })`                                               |
 | SQLite, read-only | `const { Database } = await import("bun:sqlite"); new Database(p, { readonly: true }).query(sql).all()` |
 
 Bun has no CSV parser, and `split(",")` is wrong on quoted fields. Use Python for CSV.

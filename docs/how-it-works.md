@@ -7,12 +7,12 @@
 
 <!-- Picture: (1) the model calls Code. In Claude Code, the mod's tool.call hook calls Code again with $.agent.call; the permission check (rules, hooks, classifier or dialog) runs; the mod's tool.run hook sends the code to the interpreter. (2) exec, (3) tool call, (4) tool result, (5) done and output go as JSON lines between the mod and the interpreter process (uv Python, or TypeScript and JavaScript on Bun; variables stay; sandboxed when the sandbox setting is on). Each tool() or bash() call goes to a Claude Code tool (Bash, Read, Edit, MCP) with the same check. (6) the model gets the printed text. The Mermaid source is docs/assets/src/architecture.mmd. -->
 
-| Part | File | Job |
-| --- | --- | --- |
-| Mod | `hooks/register.tsx`, `code.ts` | Adds the tool, takes each call through the check, starts the interpreter |
-| Bridge | `hooks/bridge.ts` | Runs a tool call from the code with `$.agent.call` |
-| Python interpreter | `kernel/python.py` | Runs the code, captures output, watches the time limit |
-| TypeScript interpreter | `kernel/bun.ts`, `bun-worker.ts` | Same, on Bun, in a Worker |
+| Part                   | File                             | Job                                                                      |
+| ---------------------- | -------------------------------- | ------------------------------------------------------------------------ |
+| Mod                    | `hooks/register.tsx`, `code.ts`  | Adds the tool, takes each call through the check, starts the interpreter |
+| Bridge                 | `hooks/bridge.ts`                | Runs a tool call from the code with `$.agent.call`                       |
+| Python interpreter     | `kernel/python.py`               | Runs the code, captures output, watches the time limit                   |
+| TypeScript interpreter | `kernel/bun.ts`, `bun-worker.ts` | Same, on Bun, in a Worker                                                |
 
 The mod adds `Code` to the tool list, so its name has no `mcp__` prefix. The main conversation and each subagent have their own interpreter for each language.
 
@@ -25,25 +25,25 @@ The mod adds `Code` to the tool list, so its name has no `mcp__` prefix. The mai
 
 <!-- Picture: three timelines. Python: x = load(), then len(x), then Esc or the time limit, then x[0]; x is still there. TypeScript: the same calls, but after Esc or the time limit x is lost, because a new worker starts. Background job (background: true): returns at once as job1, has its own fresh interpreter without x, Esc does not stop it, its time limit does, and a message brings its output. Also lost: reset, option change, mod reload, session end. Python code that ignores the interrupt for 5 s: the interpreter restarts. Subagents cannot start a job. The Mermaid source is docs/assets/src/lifetime.mmd. -->
 
-| Event | Python | TypeScript |
-| --- | --- | --- |
-| Next call | kept | kept |
-| Esc or time limit | kept | lost, because Bun cannot interrupt running code |
-| Code ignores the interrupt for 5 s | lost | lost |
-| `sys.exit()` or `process.exit()` in the code | kept | lost |
-| `reset: true`, changed option or sandbox setting, `/cd` or a move to a worktree, mod reload, `/clear`, `/resume`, session end | lost | lost |
-| A subagent's turn ends | lost | lost |
+| Event                                                                                                                         | Python | TypeScript                                      |
+| ----------------------------------------------------------------------------------------------------------------------------- | ------ | ----------------------------------------------- |
+| Next call                                                                                                                     | kept   | kept                                            |
+| Esc or time limit                                                                                                             | kept   | lost, because Bun cannot interrupt running code |
+| Code ignores the interrupt for 5 s                                                                                            | lost   | lost                                            |
+| `sys.exit()` or `process.exit()` in the code                                                                                  | kept   | lost                                            |
+| `reset: true`, changed option or sandbox setting, `/cd` or a move to a worktree, mod reload, `/clear`, `/resume`, session end | lost   | lost                                            |
+| A subagent's turn ends                                                                                                        | lost   | lost                                            |
 
 After Esc, a time limit or a reset from the pane, the next result tells Claude that variables are lost. If an interpreter dies, the result has the end of what the code had printed.
 
 ## Cleanup
 
-| What | Where it goes | When it is deleted |
-| --- | --- | --- |
+| What                                                                        | Where it goes                                                    | When it is deleted                                                                   |
+| --------------------------------------------------------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
 | Temporary files of the code (`tempfile`, `os.tmpdir()`) and captured output | `codecell.<random>` in the temp folder, one for each interpreter | When the interpreter ends. If something killed it first: at a start three days later |
-| Programs that the code left running | the process group of the interpreter | Stopped when the interpreter ends, except a program that started its own session |
-| Python bytecode of your modules | not written, so no `__pycache__` in the project | |
-| Usage records | `usage.jsonl` in the plugin's data folder | At 10 MB the older half goes |
+| Programs that the code left running                                         | the process group of the interpreter                             | Stopped when the interpreter ends, except a program that started its own session     |
+| Python bytecode of your modules                                             | not written, so no `__pycache__` in the project                  |                                                                                      |
+| Usage records                                                               | `usage.jsonl` in the plugin's data folder                        | At 10 MB the older half goes                                                         |
 
 An interpreter ends with the session, `/clear` or `/resume`, a reset, a changed option or a reload of the mod. `kernel/start.sh` does the cleanup. A file that the code writes to the project stays.
 

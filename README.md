@@ -25,26 +25,26 @@ A Claude Code mod that adds a `Code` tool: persistent Python and TypeScript that
 
 ## When to use it
 
-| Use `Code` when | Use Code Mode or Bash when |
-| --- | --- |
+| Use `Code` when                                            | Use Code Mode or Bash when                                                                                     |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
 | You want Python (your uv environment) or TypeScript on Bun | JavaScript is enough and [Code Mode](https://code.claude.com/docs/en/code-mode) starts for you: it is built in |
-| Data must stay in variables across calls | The task is one plain command: use Bash |
-| You want the sandbox around the script itself | You want one review for each script, not for each tool call |
+| Data must stay in variables across calls                   | The task is one plain command: use Bash                                                                        |
+| You want the sandbox around the script itself              | You want one review for each script, not for each tool call                                                    |
 
 In our small test, `Code` showed no saving in total tokens, cost, time or accuracy. It put about half as much tool output into the conversation. See [the measurement](docs/code-mode.md#our-measurement).
 
 ## Compared with Code Mode
 
-| | Code Mode (experimental, built in) | codecell (this mod) |
-| --- | --- | --- |
-| Setup | An environment variable | A plugin, plus Python and Bun |
-| Languages | JavaScript | Python, TypeScript, JavaScript |
-| Project packages | Not documented | uv environment and `node_modules` |
-| Sandbox | Shell commands only | The interpreter too, when `sandbox` is on |
-| Auto mode | Reviews each script | Checks each tool call too. [Has a date risk](docs/permissions.md#auto-mode-and-february-16-2027) |
-| Background work | Up to 2 hours, auto or bypass mode | 1 hour by default, any mode |
-| Subagents | Yes | Foreground only |
-| Support | Anthropic | Third party. Tests run on macOS and Linux |
+|                  | Code Mode (experimental, built in) | codecell (this mod)                                                                              |
+| ---------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Setup            | An environment variable            | A plugin, plus Python and Bun                                                                    |
+| Languages        | JavaScript                         | Python, TypeScript, JavaScript                                                                   |
+| Project packages | Not documented                     | uv environment and `node_modules`                                                                |
+| Sandbox          | Shell commands only                | The interpreter too, when `sandbox` is on                                                        |
+| Auto mode        | Reviews each script                | Checks each tool call too. [Has a date risk](docs/permissions.md#auto-mode-and-february-16-2027) |
+| Background work  | Up to 2 hours, auto or bypass mode | 1 hour by default, any mode                                                                      |
+| Subagents        | Yes                                | Foreground only                                                                                  |
+| Support          | Anthropic                          | Third party. Tests run on macOS and Linux                                                        |
 
 Code Mode cells come from its documentation. We did not run it. [Full comparison](docs/code-mode.md).
 
@@ -64,12 +64,12 @@ Start a new session and type `/codecell`: a pane opens.
 
 ## Documentation
 
-| Page | Content |
-| --- | --- |
-| [Install](docs/install.md) | Requirements, load, configure, tune, troubleshoot |
-| [Guide](docs/guide.md) | What code can do, parallel calls, background jobs, UI, libraries |
-| [How it works](docs/how-it-works.md) | Architecture and lifetime of variables |
-| [Permissions](docs/permissions.md) | Sandbox, rules, auto mode |
-| [Code Mode comparison](docs/code-mode.md) | Table, our measurement, published evidence |
-| [For agents](docs/for-agents.md) | Blocks for `AGENTS.md` and the system prompt. The mod also ships a [skill](skills/code-patterns/SKILL.md) |
-| [Development](docs/development.md) | Layout, `make` targets, usage records, images |
+| Page                                      | Content                                                                                                   |
+| ----------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| [Install](docs/install.md)                | Requirements, load, configure, tune, troubleshoot                                                         |
+| [Guide](docs/guide.md)                    | What code can do, parallel calls, background jobs, UI, libraries                                          |
+| [How it works](docs/how-it-works.md)      | Architecture and lifetime of variables                                                                    |
+| [Permissions](docs/permissions.md)        | Sandbox, rules, auto mode                                                                                 |
+| [Code Mode comparison](docs/code-mode.md) | Table, our measurement, published evidence                                                                |
+| [For agents](docs/for-agents.md)          | Blocks for `AGENTS.md` and the system prompt. The mod also ships a [skill](skills/code-patterns/SKILL.md) |
+| [Development](docs/development.md)        | Layout, `make` targets, usage records, images                                                             |
