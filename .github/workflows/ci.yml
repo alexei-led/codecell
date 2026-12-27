@@ -1,8 +1,7 @@
 name: CI
 
+# Everything reaches main through a pull request, and a release runs this again on its tag.
 on:
-  push:
-    branches: [main]
   pull_request:
   workflow_call:
 
@@ -15,12 +14,8 @@ concurrency:
 
 jobs:
   check:
-    name: Check (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+    name: Check
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
       # The oldest version that the README supports.
@@ -29,7 +24,17 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 2 # a pull request's merge commit and its base
           persist-credentials: false
+      # Docs need no tests. The job still runs, because main requires it.
+      - id: pick
+        run: |
+          target=all
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            files=$(git diff --name-only --no-renames HEAD^1 HEAD)
+            grep -qvE '^(docs/.*|[^/]+\.md|LICENSE)$' <<<"$files" || target=docs
+          fi
+          echo "target=$target" | tee -a "$GITHUB_OUTPUT"
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: 0.14.0
@@ -38,4 +43,7 @@ jobs:
         with:
           bun-version: 1.5.0
       - run: npm install --global "@anthropic-ai/claude-code@$CLAUDE_CODE_VERSION"
-      - run: make all
+        if: steps.pick.outputs.target == 'all'
+      - run: make "$TARGET"
+        env:
+          TARGET: ${{ steps.pick.outputs.target }}

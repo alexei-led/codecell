@@ -9,12 +9,15 @@ Changes local files only. Commit, merge, tag and push stay with the maintainer.
 import datetime
 import json
 import re
+import subprocess
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 MANIFEST = ROOT / ".claude-plugin/plugin.json"
 CHANGELOG = ROOT / "CHANGELOG.md"
+# What a user of the mod runs. A change elsewhere needs no release.
+SHIPPED = [".claude-plugin", "hooks", "kernel", "skills", "types"]
 
 
 def section(text, title):
@@ -23,7 +26,14 @@ def section(text, title):
     return found.group(1).strip() if found else None
 
 
+def git(*args):
+    return subprocess.run(["git", *args], cwd=ROOT, check=True, stdout=subprocess.PIPE, text=True).stdout.strip()
+
+
 def prepare(version):
+    last = git("describe", "--tags", "--abbrev=0", "--match", "v*")
+    if not git("diff", "--name-only", last, "--", *SHIPPED):
+        sys.exit(f"No release needed: {', '.join(SHIPPED)} are the same as in {last}")
     changelog = CHANGELOG.read_text()
     if not section(changelog, "Unreleased"):
         sys.exit("CHANGELOG.md has no '## Unreleased' section with content")

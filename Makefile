@@ -16,12 +16,15 @@ export TIMEFORMAT = %1Rs
 MAKEFLAGS += --no-print-directory
 SHELL_FILES = kernel/*.sh scripts/*.sh scripts/git-hooks/*
 
-.PHONY: all check fix hooks test smoke lint types validate ruff ty shell markdown links workflows
+.PHONY: all check docs fix hooks test smoke lint types validate ruff ty shell markdown links workflows
 
 all: check test
 
 check:
 	@time $(MAKE) -j4 lint ruff ty shell markdown types validate links workflows;
+
+# All that a change to the docs alone needs.
+docs: links markdown
 
 lint:
 	$(BIOME) check --error-on-warnings .

@@ -1,6 +1,6 @@
 # codecell
 
-[![CI](https://github.com/alexei-led/codecell/actions/workflows/ci.yml/badge.svg)](https://github.com/alexei-led/codecell/actions/workflows/ci.yml)
+[![Tests of the released version](https://img.shields.io/github/check-runs/alexei-led/codecell/stable?label=tests)](https://github.com/alexei-led/codecell/actions/workflows/release.yml)
 [![Release](https://img.shields.io/github/v/release/alexei-led/codecell)](https://github.com/alexei-led/codecell/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![Claude Code 2.1.358 or later](https://img.shields.io/badge/Claude_Code-%E2%89%A5_2.1.358-d97757)](docs/install.md)
