@@ -1,15 +1,15 @@
 import { atom, type EngineInterface, read, type Timer, update } from 'claude-code'
-import type { Call, PaneState, View } from '../types'
+import type { Call, Language, Outcome, View } from '../types'
+import type { Tally } from './bridge'
 import { listJobs } from './jobs'
-import type { Language, Tally } from './kernel'
-import { kernels, keyOf, LANGUAGES } from './pool'
+import { idle } from './pool'
+import { clock, ENDINGS, plural, short } from './text'
 import type { Usage } from './usage'
 
 const SHOW_AFTER_MS = 3000
 const LINGER_MS = 4000
 const KEPT_CALLS = 300
 const RECENT = 20
-const TITLE = 60
 
 const emptyView: View = {
   now: 0,
@@ -29,8 +29,6 @@ const calls = atom(
     shape: 'calls-2',
   },
 )
-const opened = atom({ plugin: 'codecell', key: 'opened' } as const, {})
-const paneState = atom({ plugin: 'codecell', key: 'pane' } as const, { tab: 'now' })
 
 // The engine reads which values a module uses off the file that declares them.
 export function readView($: EngineInterface) {
@@ -41,30 +39,6 @@ export async function readCall($: EngineInterface, id: string) {
   const held = await read($, calls)
 
   return held[id]
-}
-
-export async function readOpened($: EngineInterface, id: string) {
-  const held = await read($, opened)
-
-  return held[id]
-}
-
-export async function setOpened($: EngineInterface, id: string, isOpen: boolean) {
-  await update($, opened, held => ({ ...held, [id]: isOpen }))
-}
-
-export function readPane($: EngineInterface) {
-  return read($, paneState)
-}
-
-// A key hook has 50 ms, too few to wait for a read.
-let pane: PaneState = { tab: 'now' }
-
-export const paneNow = () => pane
-
-export async function setPane($: EngineInterface, shown: PaneState) {
-  pane = shown
-  await update($, paneState, () => shown)
 }
 
 type Running = {
@@ -85,33 +59,11 @@ let pinned: string | undefined
 let isCollapsed = false
 let active: { text: string; at: number } | undefined
 let timer: Timer | undefined
-let isVerbose = false
 
 // Code and output of the recent calls. In memory only: they can hold private data.
 const texts = new Map<string, { code: string; output: string }>()
 
 export const textOf = (id: string) => texts.get(id)
-
-export const short = (language: Language) => (language === 'python' ? 'py' : 'ts')
-
-export function clock(ms: number) {
-  const seconds = Math.floor(ms / 1000)
-  const two = (n: number) => String(n).padStart(2, '0')
-  const minutes = two(Math.floor(seconds / 60) % 60)
-  const hours = Math.floor(seconds / 3600)
-
-  return `${hours ? `${hours}:` : ''}${minutes}:${two(seconds % 60)}`
-}
-
-export const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`
-
-/** The model's title, else the first line that does something. */
-export function titleOf(title: string | undefined, code: string) {
-  const lines = code.split('\n').map(line => line.trim())
-  const first = lines.find(line => line && !/^(import|from|#|\/\/)/.test(line))
-
-  return (title?.trim() || first || lines[0] || '').slice(0, TITLE)
-}
 
 export const isLong = ({ now, cell }: View) =>
   cell !== undefined && now - cell.startedAt >= SHOW_AFTER_MS
@@ -150,11 +102,7 @@ export async function publish($: EngineInterface) {
       last: running.tally?.last,
     },
     jobs: listJobs(),
-    idle: LANGUAGES.filter(language => {
-      const kernel = kernels.get(keyOf(undefined, language))
-
-      return kernel !== undefined && !kernel.isBusy
-    }),
+    idle: idle(),
     problem,
     recent,
   }
@@ -184,21 +132,7 @@ export function stopClock() {
 /** After a load: past calls stay, what was running is gone. */
 export async function restore($: EngineInterface) {
   recent = (await read($, view)).recent
-  await setPane($, { tab: 'now' })
 }
-
-export async function readVerbose($: EngineInterface) {
-  const rows = await $.config.list().catch(() => [])
-
-  isVerbose = rows.find(row => row.key === 'verbose')?.value === true
-}
-
-/**
- * Whether a card opens by itself, as for Ctrl+O. With `verbose` on, every row says that
- * it is expanded, which tells nothing where a click can open it.
- */
-export const isAllShown = (isExpanded: boolean | undefined, canClick: boolean) =>
-  isExpanded === true && !(isVerbose && canClick)
 
 export function setSandbox(isOn: boolean) {
   isSandboxed = isOn
@@ -216,11 +150,8 @@ export function clearProblem() {
   problem = undefined
 }
 
-const PROBLEMS: Record<string, string> = {
-  denied: 'refused',
-  timeout: 'timed out',
-  crashed: 'crashed',
-}
+// The endings the user should hear of.
+const PROBLEMS: Outcome[] = ['denied', 'timeout', 'crashed']
 
 type Finished = {
   id: string
@@ -238,9 +169,9 @@ export async function keep($: EngineInterface, usage: Usage, finished: Finished)
   const { outcome, innerCalls, innerChars = 0 } = usage
 
   if (refused) problem = { text: `refused: ${refused}`, callId: id }
-  else if (PROBLEMS[outcome])
+  else if (PROBLEMS.includes(outcome))
     problem = {
-      text: [jobId, PROBLEMS[outcome]].filter(Boolean).join(' '),
+      text: [jobId, ENDINGS[outcome]].filter(Boolean).join(' '),
       callId: id,
     }
 

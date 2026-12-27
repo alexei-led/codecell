@@ -45,7 +45,7 @@ def slowly(_call):
 
 def saved_to_a_file(_call):
     """What Claude Code gives for a long output: the start of it, and the file with all of it."""
-    return {"text": "the start", "data": {"persistedOutputPath": __file__}}
+    return {"text": "the start", "saved": __file__}
 
 
 def echo(call):
@@ -64,6 +64,8 @@ class Cell:
     has: tuple = ()
     lacks: tuple = ()
     ok: bool = True
+    stopped: str | None = None
+    lost: bool = False
     timeout: float = 10
     reply: object = ran
 
@@ -105,6 +107,7 @@ class Kernel:
         done = self.run(cell)
         out = done["output"]
         assert done["ok"] is cell.ok, out
+        assert (done.get("stopped"), bool(done.get("lost"))) == (cell.stopped, cell.lost), out
         if cell.out is not None:
             assert out == cell.out
         for part in cell.has:
@@ -172,7 +175,15 @@ SCENARIOS = {
         "ts": [Cell("console.log('a'); Bun.spawnSync(['echo','b'],{stdout:'inherit'}); console.log('c')", "a\nb\nc\n")],
     },
     "an error quotes the cell's line, not the kernel's": {
-        "py": [Cell("def f():\n    return 1/0\nf()", ok=False, has=("return 1/0",), lacks=("python.py",))],
+        # The card reads the failing line from `"<cell N>", line L`.
+        "py": [
+            Cell(
+                "def f():\n    return 1/0\nf()",
+                ok=False,
+                has=("return 1/0", '>", line 3, in <module>'),
+                lacks=("python.py",),
+            )
+        ],
         "ts": [
             Cell(
                 "function f() { throw new TypeError('bad') }\nf()",
@@ -243,24 +254,34 @@ SCENARIOS = {
     "the time limit stops code; python keeps variables, ts says they are lost": {
         "py": [
             Cell(
-                "kept = 1\nimport time\nwhile True: time.sleep(9)", ok=False, timeout=0.3, has=("time limit of 0.3 s",)
+                "kept = 1\nimport time\nwhile True: time.sleep(9)",
+                ok=False,
+                stopped="timeout",
+                timeout=0.3,
+                has=("time limit of 0.3 s",),
             ),
             Cell("kept", "1\n"),
         ],
         "ts": [
             Cell("const kept = 1", ""),
-            Cell("while (true) {}", ok=False, timeout=0.3, has=("time limit of 0.3 s. Variables are lost",)),
+            Cell("while (true) {}", ok=False, stopped="timeout", lost=True, timeout=0.3, has=("time limit of 0.3 s",)),
             Cell("typeof kept", "undefined\n"),
         ],
     },
     "an interrupt stops code; python keeps variables, ts says they are lost": {
         "py": [
-            Cell("kept = 2\nimport time\nbash('go')\ntime.sleep(30)", ok=False, has=("interrupted",), reply=interrupt),
+            Cell(
+                "kept = 2\nimport time\nbash('go')\ntime.sleep(30)",
+                ok=False,
+                stopped="interrupted",
+                has=("interrupted",),
+                reply=interrupt,
+            ),
             Cell("kept", "2\n"),
         ],
         "ts": [
             Cell("const kept = 2", ""),
-            Cell("await bash('go')", ok=False, has=("interrupted. Variables are lost",), reply=interrupt),
+            Cell("await bash('go')", ok=False, stopped="interrupted", lost=True, has=("interrupted",), reply=interrupt),
             Cell("typeof kept", "undefined\n"),
         ],
     },
@@ -286,7 +307,7 @@ SCENARIOS = {
     "the code can end its interpreter and the next cell runs": {
         "py": [Cell("exit()", ""), Cell("1 + 1", "2\n")],
         "ts": [
-            Cell("console.log('bye'); process.exit(0)", has=("bye\n", "Variables are lost")),
+            Cell("console.log('bye'); process.exit(0)", lost=True, has=("bye\n",)),
             Cell("1 + 1", "2\n"),
         ],
     },
@@ -304,6 +325,7 @@ def test_py_code_that_swallows_the_interrupt_loses_the_kernel(project):
     code = "import time\nwhile True:\n    try: time.sleep(1)\n    except KeyboardInterrupt: pass"
     done = kernel.run(Cell(code, timeout=0.3))
     assert "kernel restarts" in done["output"]
+    assert (done["stopped"], done["lost"]) == ("timeout", True)
     assert kernel.process.wait(5) == 1
 
 

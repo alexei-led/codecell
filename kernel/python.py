@@ -5,11 +5,13 @@ share one namespace; whatever they or their child processes print is captured at
 file descriptor.
 
 mod -> kernel  {"type": "exec", "id", "code", "timeout"} | {"type": "interrupt"}
-               {"type": "result", "id", "text", "data"} | {"type": "result", "id", "error"}
+               {"type": "result", "id", "text", "data", "saved"} | {"type": "result", "id", "error"};
+               "saved" is a file with the whole text when "text" is only its start
 kernel -> mod  {"type": "ready", "output"}; "output" is a job's file, to follow its progress
                {"type": "call", "id", "tool", "input"}
-               {"type": "done", "id", "output", "ok", "size", "stopped"}; "size" before
-               cutting, "stopped" is "timeout" or "interrupted"
+               {"type": "done", "id", "output", "ok", "size", "stopped", "lost"}; "size" before
+               cutting, "stopped" is "timeout" or "interrupted", "lost" is true when the
+               interpreter was replaced and its variables are gone
 
 A kernel started with CODECELL_JOB=1 runs one cell, a background job.
 """
@@ -110,12 +112,10 @@ def tool(name, /, **arguments):
         _calls.pop(call_id, None)
     if reply.get("error") is not None:
         raise ToolError(f"{name}: {reply['error']}")
-    data = reply.get("data")
-    # Claude Code saves a long output to a file and shows only its start.
-    saved = data.get("persistedOutputPath") if isinstance(data, dict) else None
+    saved = reply.get("saved")
     text = Path(saved).read_text("utf-8", "replace") if saved else reply.get("text") or ""
     result = ToolResult(text)
-    result.data = data
+    result.data = reply.get("data")
     return result
 
 
@@ -182,9 +182,10 @@ def _run(cell):
     return False
 
 
-def _finish(cell, ok):
+def _finish(cell, ok, lost=False):
     output, size = _take_output()
-    _send({"type": "done", "id": cell.id, "output": output, "ok": ok, "size": size, "stopped": cell.stopped_by})
+    done = {"id": cell.id, "output": output, "ok": ok, "size": size, "stopped": cell.stopped_by, "lost": lost}
+    _send({"type": "done", **done})
 
 
 def _why(cell):
@@ -196,7 +197,7 @@ def _stop(cell, reason):
     signal.pthread_kill(_main_thread, signal.SIGINT)
     if not cell.done.wait(KILL_GRACE):
         print(f"Stopped: {_why(cell)}. The code ignored the interrupt, so the kernel restarts and variables are lost.")
-        _finish(cell, False)
+        _finish(cell, False, lost=True)
         os._exit(1)
 
 

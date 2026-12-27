@@ -9,7 +9,7 @@ const calls = new Map<number, (reply: Reply) => void>()
 let callId = 0
 let isRunning = false
 
-type Reply = { text?: string; data?: unknown; error?: string }
+type Reply = { text?: string; data?: unknown; error?: string; saved?: string }
 
 /** A Claude Code tool call was refused or failed. */
 class ToolError extends Error {
@@ -28,10 +28,7 @@ async function tool(name: string, input: Record<string, unknown> = {}) {
   })
 
   if (reply.error != null) throw new ToolError(`${name}: ${reply.error}`)
-  // Claude Code saves a long output to a file and shows only its start.
-  const saved = (reply.data as { persistedOutputPath?: string } | undefined)
-    ?.persistedOutputPath
-  const text = saved ? await Bun.file(saved).text() : (reply.text ?? '')
+  const text = reply.saved ? await Bun.file(reply.saved).text() : (reply.text ?? '')
 
   // Reads as the tool's text; `.data` is its structured result.
   return Object.assign(new String(text), { data: reply.data })

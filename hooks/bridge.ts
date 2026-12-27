@@ -1,21 +1,7 @@
 import type { EngineInterface } from 'claude-code'
 import { listJobs, stopJob } from './jobs'
-import type { Kernel, ToolRequest } from './kernel'
-
-export const TOOL = 'Code'
-
-declare module 'claude-code' {
-  interface BuiltinToolInputs {
-    Code: {
-      title?: string
-      code: string
-      language?: 'python' | 'ts'
-      timeout?: number
-      background?: boolean
-      reset?: boolean
-    }
-  }
-}
+import type { ToolRequest } from './kernel'
+import { TOOL } from './tool'
 
 /** The call in a few words, for the user: the tool and what it is about. */
 function brief(tool: string, input: Record<string, unknown>) {
@@ -25,7 +11,19 @@ function brief(tool: string, input: Record<string, unknown>) {
   return word ? `${tool} ${word.slice(0, 30)}` : tool
 }
 
-export type ToolReply = { text?: string; data?: unknown } | { error: string }
+export type ToolReply =
+  { text?: string; data?: unknown; saved?: string } | { error: string }
+
+/** What a cell's own tool calls came to. The names stay in memory. */
+export type Tally = {
+  calls: Record<string, number>
+  chars: number
+  ms: number
+  last?: string
+  refused?: string
+}
+
+export const emptyTally = (): Tally => ({ calls: {}, chars: 0, ms: 0 })
 
 // Not a tool's own arguments: `consent` would speak for the user.
 const RESERVED = ['tool', 'tool_use_id', 'agentId', 'consent', 'requestMeta']
@@ -37,7 +35,7 @@ const RESERVED = ['tool', 'tool_use_id', 'agentId', 'consent', 'requestMeta']
 export async function runTool(
   $: EngineInterface,
   { tool, input }: ToolRequest,
-  { agentId, tally }: Kernel,
+  { agentId, tally }: { agentId?: string; tally: Tally },
   signal: AbortSignal,
 ): Promise<ToolReply> {
   const reserved = RESERVED.filter(key => key in input)
@@ -71,9 +69,14 @@ export async function runTool(
   }
   if (ran.isError) return { error: ran.text ?? 'the tool failed' }
 
-  // Set when the text is only the start of a long output; the kernel reads the rest.
-  const { persistedOutputSize } = (ran.result ?? {}) as { persistedOutputSize?: number }
+  // Set when the text is only the start of a long output: the kernel reads the rest
+  // from the file. Claude Code's published types do not have these two fields, so
+  // this is the one place that reads them.
+  const { persistedOutputPath: saved, persistedOutputSize } = (ran.result ?? {}) as {
+    persistedOutputPath?: string
+    persistedOutputSize?: number
+  }
 
   tally.chars += persistedOutputSize ?? ran.text?.length ?? 0
-  return { text: ran.text, data: ran.result }
+  return { text: ran.text, data: ran.result, saved }
 }

@@ -43,7 +43,8 @@ function read(from: number, length: number) {
   return bytes.toString('utf8', 0, readSync(captured, bytes, 0, length, from))
 }
 
-function finish(ok: boolean, note = '', stopped?: Stopped) {
+/** `lost`: the worker was replaced. Its note tells the model, the field tells the mod. */
+function finish(ok: boolean, lost?: { note: string; stopped?: Stopped }) {
   if (!cell) return
 
   const { size } = fstatSync(captured)
@@ -54,7 +55,15 @@ function finish(ok: boolean, note = '', stopped?: Stopped) {
       : `${read(0, half)}\n... [${size - 2 * half} bytes cut; print less] ...\n${read(size - half, half)}`
 
   ftruncateSync(captured, 0)
-  send({ type: 'done', id: cell.id, output: text + note, ok, size, stopped })
+  send({
+    type: 'done',
+    id: cell.id,
+    output: text + (lost?.note ?? ''),
+    ok,
+    size,
+    stopped: lost?.stopped,
+    lost: lost !== undefined,
+  })
   cell = undefined
   waiting.clear()
 }
@@ -72,7 +81,7 @@ function startWorker() {
   started.addEventListener('close', () => {
     if (started !== worker) return
     worker = startWorker()
-    finish(true, 'The code ended its interpreter. Variables are lost.\n')
+    finish(true, { note: 'The code ended its interpreter. Variables are lost.\n' })
   })
   return started
 }
@@ -85,7 +94,10 @@ function stop(why: Stopped) {
 
   worker = startWorker()
   old.terminate()
-  finish(false, `Stopped: ${reason}.${isJob ? '' : ' Variables are lost.'}\n`, why)
+  finish(false, {
+    note: `Stopped: ${reason}.${isJob ? '' : ' Variables are lost.'}\n`,
+    stopped: why,
+  })
 }
 
 // Time spent waiting on tools does not count.

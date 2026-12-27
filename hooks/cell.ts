@@ -1,5 +1,5 @@
 import type { EngineInterface } from 'claude-code'
-import { runTool, type ToolReply } from './bridge'
+import { runTool, type Tally, type ToolReply } from './bridge'
 import {
   type Done,
   describe,
@@ -13,12 +13,13 @@ async function answer(
   $: EngineInterface,
   kernel: Kernel,
   call: ToolRequest,
+  tally: Tally,
   signal: AbortSignal,
 ) {
   let reply: ToolReply
 
   try {
-    reply = await runTool($, call, kernel, signal)
+    reply = await runTool($, call, { agentId: kernel.agentId, tally }, signal)
   } catch (error) {
     reply = { error: describe(error) }
   }
@@ -26,20 +27,29 @@ async function answer(
     await send($, kernel, { type: 'result', id: call.id, ...reply })
   } catch (error) {
     // Too large for the pipe, or the kernel is gone.
-    const failed = { type: 'result', id: call.id, error: describe(error) }
-
-    await send($, kernel, failed).catch(() => {})
+    await send($, kernel, {
+      type: 'result',
+      id: call.id,
+      error: describe(error),
+    }).catch(() => {})
   }
 }
 
-/** How the cell ended, or undefined when the kernel died under it. */
+/**
+ * How the cell ended, or undefined when the kernel died under it. `tally` counts
+ * its tool calls. The kernel stays busy when the call is aborted: `settle` ends it.
+ */
 export async function runCell(
   $: EngineInterface,
   kernel: Kernel,
   cell: { code: string; timeout: number },
+  tally: Tally,
   signal: AbortSignal,
 ): Promise<Done | undefined> {
   const id = ++kernel.cells
+
+  kernel.isBusy = true
+  kernel.isStoppedByUser = false
   // A stopped cell takes the tool calls it still waits on with it.
   const calls = new AbortController()
   const cut = () => calls.abort()
@@ -51,8 +61,11 @@ export async function runCell(
       const message = await receive($, kernel)
 
       if (message === undefined) return undefined
-      if (message.type === 'call') void answer($, kernel, message, calls.signal)
-      else if (message.type === 'done' && message.id === id) return message
+      if (message.type === 'call') void answer($, kernel, message, tally, calls.signal)
+      else if (message.type === 'done' && message.id === id) {
+        kernel.isBusy = false
+        return message
+      }
     }
   } finally {
     signal.removeEventListener('abort', cut)

@@ -1,15 +1,5 @@
 import type { Child, EngineInterface, PluginOptions } from 'claude-code'
-
-export type Language = 'python' | 'ts'
-
-/** What a cell's own tool calls came to. The names stay in memory. */
-export type Tally = {
-  calls: Record<string, number>
-  chars: number
-  ms: number
-  last?: string
-  refused?: string
-}
+import type { Language } from '../types'
 
 export type Kernel = {
   token: Child
@@ -22,12 +12,18 @@ export type Kernel = {
   agentId?: string
   /** A background job's output file. */
   output?: string
-  tally: Tally
   settling?: Promise<Settled>
 }
 
 /** Whether a stopped cell's kernel lives, and still has its variables. */
 export type Settled = 'kept' | 'lost' | 'gone'
+
+/** What the mod sends. python.py describes both directions. */
+export type Request =
+  | { type: 'exec'; id: number; code: string; timeout: number }
+  | { type: 'interrupt' }
+  | { type: 'result'; id: number; text?: string; data?: unknown; saved?: string }
+  | { type: 'result'; id: number; error: string }
 
 export type ToolRequest = {
   type: 'call'
@@ -44,14 +40,14 @@ export type Done = {
   /** Bytes printed, before the kernel cut them. */
   size: number
   stopped?: 'timeout' | 'interrupted' | null
+  /** The interpreter was replaced, and its variables went with it. */
+  lost?: boolean
 }
 
 type KernelMessage = { type: 'ready'; output?: string | null } | ToolRequest | Done
 
 export const describe = (error: unknown) =>
   error instanceof Error ? error.message : String(error)
-
-export const emptyTally = (): Tally => ({ calls: {}, chars: 0, ms: 0 })
 
 /** The settings Bash follows. On but unavailable, the kernel does not start. */
 export async function readSandbox($: EngineInterface) {
@@ -104,7 +100,6 @@ export async function openKernel(
     isBusy: false,
     isSandboxed,
     agentId,
-    tally: emptyTally(),
   }
   const ready = await receive($, kernel)
 
@@ -118,7 +113,7 @@ export async function closeKernel($: EngineInterface, kernel: Kernel) {
   await $.process.close({ token: kernel.token }).catch(() => {})
 }
 
-export async function send($: EngineInterface, kernel: Kernel, message: object) {
+export async function send($: EngineInterface, kernel: Kernel, message: Request) {
   await $.process.send({
     token: kernel.token,
     text: `${JSON.stringify(message)}\n`,
@@ -159,7 +154,7 @@ async function stopCell($: EngineInterface, kernel: Kernel): Promise<Settled> {
       if (message.type === 'done') {
         if (message.id < kernel.cells) continue
         kernel.isBusy = false
-        return message.output.includes('Variables are lost.') ? 'lost' : 'kept'
+        return message.lost ? 'lost' : 'kept'
       }
       await send($, kernel, {
         type: 'result',

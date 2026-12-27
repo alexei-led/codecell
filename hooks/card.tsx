@@ -1,38 +1,31 @@
-import type { EngineInterface, RenderInput } from 'claude-code'
+import { atom, type EngineInterface, type RenderInput, read, update } from 'claude-code'
 import type { Call } from '../types'
-import {
-  clock,
-  isAllShown,
-  isLong,
-  plural,
-  readCall,
-  readOpened,
-  readView,
-  setOpened,
-  short,
-  titleOf,
-} from './live'
+import { isLong, readCall, readView } from './live'
+import { CONTROL, clock, ENDINGS, linesOf, plural, short, titleOf } from './text'
+
+// Cards that the user opened or closed, by tool_use_id.
+const opened = atom({ plugin: 'codecell', key: 'opened' } as const, {})
+let isVerbose = false
+
+export async function readVerbose($: EngineInterface) {
+  const rows = await $.config.list().catch(() => [])
+
+  isVerbose = rows.find(row => row.key === 'verbose')?.value === true
+}
+
+/**
+ * Whether a card opens by itself, as for Ctrl+O. With `verbose` on, every row says that
+ * it is expanded, which tells nothing where a click can open it.
+ */
+const isAllShown = (isExpanded: boolean | undefined, canClick: boolean) =>
+  isExpanded === true && !(isVerbose && canClick)
 
 const RUNNING_LINES = 8
 const OUTPUT_LINES = 12
 // Longer lines wrap, so a folded output also has a limit in rows.
 const OUTPUT_ROWS = 16
-// Tab and newline are the only control characters a drawing takes.
-// biome-ignore lint/suspicious/noControlCharactersInRegex: matching them is the point
-const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f]/g
-
-export const linesOf = (text: string) => text.replace(CONTROL, '').trimEnd().split('\n')
-
 const amount = (chars: number) =>
   chars < 1000 ? String(chars) : `${Math.round(chars / 1000)}k`
-
-export const ENDINGS: Record<string, string> = {
-  error: 'failed',
-  timeout: 'timed out',
-  interrupted: 'stopped',
-  crashed: 'crashed',
-  denied: 'refused',
-}
 
 /** `0.8 s · 2 calls · 38k chars stayed in the code` */
 export const factsOf = (call: Call) =>
@@ -89,7 +82,7 @@ export async function drawCall($: EngineInterface, e: RenderInput<'ToolUse'>) {
   const printed = typeof output === 'string' ? linesOf(output) : []
   // The terminal reports clicks in fullscreen only.
   const canClick = e.surface !== 'terminal' || e.viewport?.isFullscreen === true
-  const isOpen = (await readOpened($, id)) ?? isAllShown(isExpanded, canClick)
+  const isOpen = (await read($, opened))[id] ?? isAllShown(isExpanded, canClick)
   const fold = foldOf(source.length, {
     isRunning,
     output: isFailed ? printed.join('\n') : '',
@@ -111,7 +104,7 @@ export async function drawCall($: EngineInterface, e: RenderInput<'ToolUse'>) {
         plain
         dimColor
         label={label}
-        onPress={() => setOpened($, id, !isOpen)}
+        onPress={() => update($, opened, held => ({ ...held, [id]: !isOpen }))}
       />
     ) : (
       <Text dimColor>{label} (ctrl+o)</Text>

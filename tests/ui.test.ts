@@ -1,6 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
-import { activityOf, titleOf } from '../hooks/live'
-import { foldOf } from '../hooks/rows'
+import { foldOf } from '../hooks/card'
+import { activityOf } from '../hooks/live'
+import { titleOf } from '../hooks/text'
 import type { View } from '../types'
 import { fakeKernel, runCell, sleep } from './fake-kernel'
 

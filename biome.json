@@ -27,7 +27,9 @@
     "enabled": true,
     "rules": {
       "preset": "recommended",
-      "style": { "noNonNullAssertion": "off" },
+      "style": {
+        "noNonNullAssertion": "off"
+      },
       "correctness": {
         "noUnusedVariables": "error",
         "noUnusedFunctionParameters": "error",
@@ -54,5 +56,38 @@
         "noConstantBinaryExpressions": "error"
       }
     }
-  }
+  },
+  "overrides": [
+    {
+      "includes": [
+        "hooks/{kernel,pool,jobs,cell,bridge,usage,limits,steer,text,tool}.ts"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "./live",
+                      "./pane",
+                      "./band",
+                      "./card",
+                      "./code",
+                      "./background",
+                      "./bash",
+                      "./register"
+                    ],
+                    "message": "The interpreters' side knows neither the drawing nor the hooks. Pass what it needs from code.ts or background.ts."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
 }

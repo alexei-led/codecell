@@ -1,6 +1,6 @@
 import type { EngineInterface } from 'claude-code'
-import type { View } from '../types'
-import { type Kernel, type Language, send } from './kernel'
+import type { Language, View } from '../types'
+import { type Kernel, send } from './kernel'
 
 export type Job = {
   id: string

@@ -42,17 +42,13 @@ export function fakeKernel(on: On, tool: string, input: Record<string, unknown>)
       )
     } else {
       const stopped = message.type === 'interrupt' ? 'interrupted' : undefined
-      const output =
-        message.error ??
-        message.text ??
-        (process.loses ? 'Stopped. Variables are lost.' : 'Stopped.')
-
       const done = JSON.stringify({
         type: 'done',
         id: cell,
         ok: !stopped,
-        output,
+        output: message.error ?? message.text ?? 'Stopped.',
         stopped,
+        lost: stopped !== undefined && process.loses,
       })
 
       // Late, so that it goes to the latest read: after an abort, the earlier

@@ -161,8 +161,8 @@ test('a process that dies is reported, from a call and from a job', async ($, on
   expect(kernel.opened.length).toBe(3)
 })
 
-// A busy interpreter is one that Esc left behind. python.py and bun.ts tell
-// whether its variables survived in words that the mod reads.
+// A busy interpreter is one that Esc left behind. Its `done` says whether its
+// variables survived.
 test('after Esc the next call says whether variables were lost', async ($, on) => {
   const kernel = fakeKernel(on, 'Bash', {})
   let called = () => {}

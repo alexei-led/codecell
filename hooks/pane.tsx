@@ -1,21 +1,18 @@
-import type { EngineInterface, PluginOptions, RenderInput } from 'claude-code'
-import type { Call, Tab } from '../types'
+import {
+  atom,
+  type EngineInterface,
+  type PluginOptions,
+  type RenderInput,
+  read,
+  update,
+} from 'claude-code'
+import type { Call, PaneState, Tab } from '../types'
+import { factsOf } from './card'
 import { stopJob } from './jobs'
 import type { Limits } from './limits'
-import {
-  clearProblem,
-  clock,
-  paneNow,
-  plural,
-  publish,
-  readPane,
-  readView,
-  setPane,
-  short,
-  textOf,
-} from './live'
+import { clearProblem, publish, readView, textOf } from './live'
 import { resetMain, stopMain } from './pool'
-import { factsOf, linesOf } from './rows'
+import { clock, linesOf, plural, short } from './text'
 
 export const PANE = 'codecell'
 
@@ -37,9 +34,18 @@ const KEYS = [
   ['d', 'dismiss a problem'],
 ]
 
+const shown = atom({ plugin: 'codecell', key: 'pane' } as const, { tab: 'now' })
+
+// A key hook has 50 ms, too few to wait for a read.
+let pane: PaneState = { tab: 'now' }
 // What j and k walk, in the order drawn, and the item that holds the focus.
 let items: string[] = []
 let focused: string | undefined
+
+export async function setPane($: EngineInterface, state: PaneState) {
+  pane = state
+  await update($, shown, () => state)
+}
 
 export async function openPane($: EngineInterface, tab?: Tab) {
   if (tab) await setPane($, { tab })
@@ -59,7 +65,7 @@ export function setFocused(element: string | undefined) {
 
 /** Answers a key in the pane. False leaves the key to Claude Code. */
 export function pressKey($: EngineInterface, key: string): boolean {
-  const { tab, callId, isHelp } = paneNow()
+  const { tab, callId, isHelp } = pane
 
   if (key === 'escape' && (callId || isHelp)) {
     void setPane($, { tab })
@@ -111,7 +117,7 @@ export async function drawPane(
 ) {
   const { Box, Button, Code, Text } = $.ui.resolve(e)
   const { now, cell, jobs, idle, problem, recent, isSandboxed } = await readView($)
-  const { tab, isHelp, callId } = await readPane($)
+  const { tab, isHelp, callId } = await read($, shown)
   const width = Math.max(24, e.props.bodyColumns)
   const isActive = cell !== undefined || jobs.length > 0
 

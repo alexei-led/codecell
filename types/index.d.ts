@@ -1,5 +1,8 @@
 export type Language = 'python' | 'ts'
 
+/** How a call ended. `denied`: the permission check refused it. `crashed`: the interpreter died. */
+export type Outcome = 'ok' | 'error' | 'timeout' | 'interrupted' | 'denied' | 'crashed'
+
 /** What the row by the prompt, the running card and the pane draw. */
 export type View = {
   now: number
@@ -37,7 +40,7 @@ export type Call = {
   title: string
   at: number
   language: Language
-  outcome: string
+  outcome: Outcome
   runMs: number
   calls: number
   keptChars: number
