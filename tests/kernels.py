@@ -405,7 +405,7 @@ SCENARIOS = {
         "py": [Cell("exit()", ""), Cell("1 + 1", "2\n")],
         "ts": [
             Cell("console.log('bye'); process.exit(0)", lost=True, has=("bye\n",)),
-            Cell("process.exit(1)", ok=False, lost=True),
+            Cell("process.exit(1)", ok=False, lost=True, has=("with exit code 1",)),
         ],
     },
 }

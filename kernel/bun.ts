@@ -102,7 +102,10 @@ worker.onmessage = ({ data }) => {
   send(data)
 }
 worker.addEventListener('close', ({ code }) =>
-  end(code === 0, 'The code ended its interpreter.'),
+  end(
+    code === 0,
+    `The code ended its interpreter${code ? ` with exit code ${code}` : ''}.`,
+  ),
 )
 
 // Time spent waiting on tools does not count.
