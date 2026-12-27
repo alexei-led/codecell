@@ -1,89 +1,67 @@
 # code-tool
 
-A Claude Code mod that adds a `Code` tool: persistent Python and TypeScript sessions whose code can call Claude Code's other tools. The model writes one script and prints the answer, instead of chaining Bash commands and reading every step.
+A Claude Code mod that adds a `Code` tool: persistent Python and TypeScript that can call Claude Code's own tools, so data stays in variables instead of in the model's context.
 
-```
-Code({ code: "import json; rows = json.load(open('data.json')); len(rows)" })
-Code({ code: "rows[0]" })                          // variables stay
-Code({ language: "ts", code: "(await bash('git log --oneline')).split('\\n').length" })
-Code({ background: true, code: "..." })            // returns at once, a message brings the output
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-dark.svg">
+  <img alt="Bash calls put every result into the model context. One Code call keeps the results in an interpreter and returns one line." src="docs/assets/hero-light.svg" width="840">
+</picture>
 
-Needs Claude Code 2.1.358 or later (the version it was built and tested on), [uv](https://docs.astral.sh/uv/) for Python and [Bun](https://bun.sh) 1.5 for TypeScript. Tested on macOS only.
+<!-- Picture: the same task two ways. Left, "Bash calls": four Bash calls (cat of four log files), and every result goes into the model context. Right, "One Code call": the model context holds the code and one line of output. The interpreter runs a for loop with bash("cat "+f) and holds the four results. -->
 
-## Try it
+- **Problem:** a multi-step data task with Bash is many calls, and the model reads every intermediate result.
+- **Solution:** the model writes one script. The script loads, filters and counts, and prints only the answer.
+- **Tools from code:** `bash()` and `tool()` run Claude Code tools. Permission rules apply to each call.
+- **State:** variables, imports and functions stay between calls, one interpreter for each language.
 
-```
-claude --plugin-dir /path/to/code-tool
-```
+<img alt="Terminal: one Python Code call reads four log files with tool('Read'), prints four counts, and reports 13k chars that stayed in the code." src="docs/assets/screen-call.png" width="840">
 
-## What the code can do
+<!-- Screenshot: a Claude Code session. The user asks for the number of 5xx lines in each file of logs/. Claude makes one Code call in Python that loops over the files, calls tool('Read') for each and counts with a regular expression. The output is one line for each service (api 8, auth 6, billing 4, search 3). Under it: "py, 0.6 s, 4 calls, 13k chars stayed in the code". -->
 
-| In Python | In TypeScript | Does |
-| --- | --- | --- |
-| `bash("git status")` | `await bash("git status")` | Claude Code's Bash tool |
-| `tool("Read", file_path="a.md")` | `await tool("Read", { file_path: "a.md" })` | any other tool |
-| `jobs()`, `stop("job1")` | `await jobs()`, `await stop("job1")` | background runs |
+## When to use it
 
-- Each call gives the tool's text, with the structured result in `.data`, and raises `ToolError` when it is refused or fails.
-- Python runs in the project's uv environment as it is. TypeScript finds the project's `node_modules`. Neither installs anything.
-- Esc and the time limit stop the code. Python keeps its variables. TypeScript loses them, because Bun cannot interrupt running code.
-- Background runs use a fresh interpreter, survive Esc, and end with the session or a reload of the mod. Subagents cannot start them.
-
-## What you see
-
-- **Under each result**, one dim line: `py · 0.8 s · 2 calls · 38k chars stayed in the code`. A call that runs longer than three seconds shows its time and its latest tool call.
-- **Under the prompt**, nothing while all is normal. An entry appears for a call longer than three seconds (`py 00:42`), a background run (`1 job 02:10`), something refused or failed (`refused: Bash rm`, until your next prompt) and always for `no sandbox`.
-- **`/code-tool`** opens a pane, also while Claude works: what runs, this session's numbers, the last calls and the settings.
-
-| Key in the pane | |
+| Use `Code` when | Use Code Mode or Bash when |
 | --- | --- |
-| `s` | stop the running call |
-| `1`-`9` | stop that background run |
-| `r` | reset the idle interpreters, after a question |
-| `esc` | close |
+| You want Python (your uv environment) or TypeScript on Bun | JavaScript is enough and [Code Mode](https://code.claude.com/docs/en/code-mode) starts for you: it is built in |
+| Data must stay in variables across calls | The task is one plain command: use Bash |
+| You want the sandbox around the script itself | You want one review for each script, not for each tool call |
 
-Stopping a background run from the pane starts no turn. Claude reads that you stopped it with your next prompt.
+In our small test, `Code` showed no saving in total tokens, cost, time or accuracy. It put about half as much tool output into the conversation. See [the measurement](docs/code-mode.md#our-measurement).
 
-"Stayed in the code" counts what tool calls returned to the code instead of to the model. It is the most the tool can have saved, not a measured saving.
+## Compared with Code Mode
 
-## Permissions
-
-- **Sandbox:** the code follows the folder's `sandbox` setting, as Bash does. On but unavailable, it does not start.
-- **The call:** runs unasked only where the sandbox lets Bash run unasked. Otherwise it needs an allow rule, your approval, or auto mode's classifier.
-- **Tool calls in the code:** made as the agent's own, so deny rules, dialogs and the classifier hold.
-- **Without a sandbox, plain code is not covered by permission rules.** A `Read` deny rule stops `tool("Read")`, not `open()`.
-
-**Auto mode after February 16, 2027.** Claude Code's server gives no verdict on a tool that a mod adds under a plain name. The mod gets one by making the call again through `$.agent.call`, which uses Claude Code's own classifier requests. [Those are announced to end](https://code.claude.com/docs/en/auto-mode-classifier-billing#when-the-fallback-ends) on that date. The page does not mention mods, so expect prompts or denials without a sandbox from then on, and test before.
-
-## Options
-
-Set them in `/config`. A change reloads the mod, and variables are lost.
-
-| Option | Default | |
+| | Code Mode (experimental, built in) | code-tool (this mod) |
 | --- | --- | --- |
-| `timeout` | 120 | seconds for a call that names no limit; waiting on tool calls is not counted |
-| `maxTimeout` | 600 | the most the model can ask for |
-| `backgroundTimeout` | 3600 | the default and the most for a background run |
-| `python` | | empty: the project's environment as uv finds it, else `.venv`, else `python3` |
-| `bun` | `bun --no-install` | |
-| `steer` | `deny` | `deny` refuses inline Python and JavaScript in Bash and hints on loops and long pipelines; `hint` only hints; `off` leaves Bash alone |
+| Setup | An environment variable | A local folder, plus Python and Bun |
+| Languages | JavaScript | Python, TypeScript, JavaScript |
+| Project packages | Not documented | uv environment and `node_modules` |
+| Sandbox | Shell commands only | The interpreter too, when `sandbox` is on |
+| Auto mode | Reviews each script | Checks each tool call too. [Has a date risk](docs/permissions.md#auto-mode-and-february-16-2027) |
+| Background work | Up to 2 hours, auto or bypass mode | 1 hour by default, any mode |
+| Subagents | Yes | Foreground only |
+| Support | Anthropic | Third party, tested on macOS only |
 
-## Usage records
+Code Mode cells come from its documentation. We did not run it. [Full comparison](docs/code-mode.md).
 
-Every `Code` and `Bash` call adds a line to `~/.claude/plugins/data/code-tool*/usage.jsonl`: outcome, sizes, times, model and the names of tools called from the code. Code, commands and output are never stored, and nothing leaves the machine.
+## Quick start
 
-```
-uv run scripts/usage.py --days 7 --by model
-```
+You need Claude Code 2.1.358 or later, [uv](https://docs.astral.sh/uv/) (or `python3`) and, for TypeScript, [Bun](https://bun.sh). Get a copy of this folder, then run:
 
-## Development
-
-```
-make check   # Biome, Ruff, ShellCheck, tsc, plugin validate: under 2 s warm
-make fix     # format and apply safe fixes
-make test    # the mod against Claude Code's engine, then both interpreters over their pipes
-make all     # check and test
+```sh
+claude --plugin-dir <path-to>/code-tool
 ```
 
-Needs `bun`, `uv`, `shellcheck` and `claude`; `make` fetches Biome, TypeScript, Ruff and pytest at pinned versions. The type check also needs `.claude-plugin/types/`, which Claude Code writes when it has loaded the mod once.
+> [!WARNING]
+> Without a [sandbox](docs/permissions.md), permission rules do not see what plain code does: a `Read` deny rule does not stop `open()`.
+
+## Documentation
+
+| Page | Content |
+| --- | --- |
+| [Install](docs/install.md) | Requirements, load, configure, tune, troubleshoot |
+| [Guide](docs/guide.md) | What code can do, parallel calls, background jobs, UI, libraries |
+| [How it works](docs/how-it-works.md) | Architecture and lifetime of variables |
+| [Permissions](docs/permissions.md) | Sandbox, rules, auto mode |
+| [Code Mode comparison](docs/code-mode.md) | Table, our measurement, published evidence |
+| [For agents](docs/agents.md) | Blocks for `AGENTS.md` and the system prompt. The mod also ships a [skill](skills/code-tool/SKILL.md) |
+| [Development](docs/development.md) | Layout, `make` targets, usage records, images |

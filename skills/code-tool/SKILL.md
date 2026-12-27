@@ -1,0 +1,90 @@
+---
+name: code-tool
+description: Patterns, traps and a standard-library cheat sheet for the Code tool (persistent Python and TypeScript that can call Claude Code tools). Use before multi-step data work in Code, such as joining or aggregating many files or command outputs, many tool calls in one script, or a background job, and when a Code call behaved unexpectedly. Not for a single shell command, one file read or one edit.
+---
+
+# Code tool patterns
+
+## Pick the tool
+
+| Task | Use |
+| --- | --- |
+| One command: git, a build, a test run | Bash |
+| Read a file that you must see whole | Read |
+| Change a source file | Edit, so the user sees a diff |
+| Loop, parse, count, join, several dependent calls | Code |
+
+## Work pattern
+
+1. Do one whole step in one Code call: load, transform, print the answer.
+2. Keep the data in variables. Print counts, the top N and samples, not the data.
+3. In the next call, use the variables. Do not load the data again.
+4. Cut long values before you print: `print(x[:2000])`.
+
+Run independent tool calls in parallel. Each `bash()` or `tool()` call pays the rules and the hooks.
+
+```python
+from concurrent.futures import ThreadPoolExecutor
+
+with ThreadPoolExecutor(8) as pool:
+    outs = list(pool.map(lambda f: bash(f"wc -l {f}"), files))
+```
+
+```ts
+const outs = await Promise.all(files.map((f) => bash(`wc -l ${f}`)));
+```
+
+Quote file names that come from data before you put them in a command (`shlex.quote` in Python).
+
+A refused or failed call raises `ToolError`. Catch it where one failure must not stop the step. After a refusal, do not get the same result with `open()` or `subprocess`.
+
+```python
+try:
+    out = bash("make lint")
+except ToolError as e:
+    out = f"failed: {e}"
+```
+
+Background job (`background: true`): put everything the job needs in its code, because it has no variables from your session. It returns at once, and a message brings the output. Do not poll. Only the main conversation can start one.
+
+## Traps
+
+| Trap | Do this |
+| --- | --- |
+| `bash("x")` as the last expression prints a quoted string with `\n` escapes | `print(bash("x"))`, or `console.log` |
+| Another plugin can shorten what `bash()` and `tool()` return | If a count looks too low, compare `len(out)` with the source |
+| `tool("Read", ...)` returns text with line numbers | Use `.data["file"]["content"]`, or `open()` |
+| Esc or the time limit: Python keeps variables, TypeScript loses them | Keep expensive TypeScript steps short, or use Python |
+| Output over 30,000 bytes: the middle is cut | Print less |
+| `ModuleNotFoundError` / `Cannot find package` | The mod installs nothing. Use the standard library, or ask the user |
+| Imports of loose modules resolve from the session's working folder | Run from the project root, or use the installed package |
+| `csv` needs `newline=""`; `tomllib` needs a binary file | See the table below |
+
+## Standard library first
+
+Python:
+
+| Need | Code |
+| --- | --- |
+| Git-tracked files | `bash("git ls-files").splitlines()` |
+| JSONL | `[json.loads(l) for l in open(p, encoding="utf-8")]` |
+| CSV with quoted fields | `csv.DictReader(open(p, newline="", encoding="utf-8"))` |
+| TOML (3.11+) | `tomllib.load(open(p, "rb"))` |
+| Top N | `collections.Counter(keys).most_common(5)` |
+| p95, linear | `statistics.quantiles(xs, n=20, method="inclusive")[18]` |
+| Function names | `[n.name for n in ast.walk(ast.parse(src)) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]` |
+| SQLite, read-only | `sqlite3.connect(f"file:{p}?mode=ro", uri=True)` |
+
+TypeScript (Bun):
+
+| Need | Code |
+| --- | --- |
+| Glob | `await Array.fromAsync(new Bun.Glob("**/*.ts").scan({ cwd: "." }))` |
+| YAML, TOML, JSONL | `Bun.YAML.parse(s)`, `Bun.TOML.parse(s)`, `Bun.JSONL.parse(s)` |
+| Group rows | `Object.groupBy(rows, r => r.route)` |
+| HTTP with timeout | `await fetch(url, { signal: AbortSignal.timeout(5000) })` |
+| SQLite, read-only | `const { Database } = await import("bun:sqlite"); new Database(p, { readonly: true }).query(sql).all()` |
+
+Bun has no CSV parser, and `split(",")` is wrong on quoted fields. Use Python for CSV.
+
+For the project's own helpers, import them: `from tools.db import q`, `import { q } from "./lib/db"`.

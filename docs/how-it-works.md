@@ -1,0 +1,48 @@
+# How it works
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/architecture-dark.svg">
+  <img alt="The model calls Code. The mod passes it through the permission check, runs it in an interpreter process, and serves each tool call from the code through the same check." src="assets/architecture-light.svg" width="720">
+</picture>
+
+<!-- Picture: (1) the model calls Code. In Claude Code, the mod's tool.call hook calls Code again with $.agent.call; the permission check (rules, hooks, classifier or dialog) runs; the mod's tool.run hook sends the code to the interpreter. (2) exec, (3) tool call, (4) tool result, (5) done and output go as JSON lines between the mod and the interpreter process (uv Python, or TypeScript and JavaScript on Bun; variables stay; sandboxed when the sandbox setting is on). Each tool() or bash() call goes to a Claude Code tool (Bash, Read, Edit, MCP) with the same check. (6) the model gets the printed text. The Mermaid source is docs/assets/src/architecture.mmd. -->
+
+| Part | File | Job |
+| --- | --- | --- |
+| Mod | `hooks/register.tsx` | Adds the tool, checks each call, starts the interpreter, steers Bash |
+| Bridge | `hooks/bridge.ts` | Runs a tool call from the code with `$.agent.call` |
+| Python interpreter | `kernel/python.py` | Runs the code, captures output, watches the time limit |
+| TypeScript interpreter | `kernel/bun.ts`, `bun-worker.ts` | Same, on Bun, in a Worker |
+
+The mod adds `Code` to the tool list, so its name has no `mcp__` prefix. The main conversation and each subagent have their own interpreter for each language.
+
+## Lifetime of variables
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/lifetime-dark.svg">
+  <img alt="Variables stay between calls. Esc keeps them in Python and loses them in TypeScript. A background job has its own interpreter and survives Esc." src="assets/lifetime-light.svg" width="720">
+</picture>
+
+<!-- Picture: three timelines. Python: x = load(), then len(x), then Esc or the time limit, then x[0]; x is still there. TypeScript: the same calls, but after Esc or the time limit x is lost, because a new worker starts. Background job (background: true): returns at once as job1, has its own fresh interpreter without x, Esc does not stop it, its time limit does, and a message brings its output. Also lost: reset, option change, mod reload, session end. Python code that ignores the interrupt for 5 s: the interpreter restarts. Subagents cannot start a job. The Mermaid source is docs/assets/src/lifetime.mmd. -->
+
+| Event | Python | TypeScript |
+| --- | --- | --- |
+| Next call | kept | kept |
+| Esc or time limit | kept | lost, because Bun cannot interrupt running code |
+| Code ignores the interrupt for 5 s | lost | lost |
+| `sys.exit()` or `process.exit()` in the code | kept | lost |
+| `reset: true`, changed option, mod reload, session end | lost | lost |
+| A subagent's turn ends | lost | lost |
+
+After Esc, a time limit or a reset from the pane, the next result tells Claude that variables are lost.
+
+## Choice of Python
+
+`kernel/python.sh` looks in this order and never creates an environment or downloads Python:
+
+1. `uv python find --no-cache --no-python-downloads`
+2. `$VIRTUAL_ENV`, else `.venv`
+3. `.venv`
+4. `python3`
+
+If the folder of the chosen Python has a `pyvenv.cfg`, the launcher activates that environment for child processes. The `python` option replaces all of this.

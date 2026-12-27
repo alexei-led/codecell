@@ -1,0 +1,101 @@
+# Install
+
+## Requirements
+
+| Tool | Needed for | Version | Install |
+| --- | --- | --- | --- |
+| Claude Code | the mod | 2.1.358 or later | `claude update` |
+| [uv](https://docs.astral.sh/uv/) | finds the Python of the project | tested with 0.14.0 | `brew install uv`, or `curl -LsSf https://astral.sh/uv/install.sh \| sh` |
+| Python | Python code | 3.9.6 and 3.13 ran in tests | only if uv finds none and you have no `python3` |
+| [Bun](https://bun.sh) | TypeScript and JavaScript | tested with 1.5.0 | `brew install oven-sh/bun/bun`, or `curl -fsSL https://bun.com/install \| bash` |
+
+Without uv, the mod uses the active virtual environment, `.venv`, or `python3`. Without Bun, only Python works. The mod was tested on macOS only.
+
+Development also needs `shellcheck`, and `rsvg-convert` for screenshots. See [Development](development.md).
+
+## Load the mod
+
+The mod is not in a marketplace. Get a copy of the folder, then load it.
+
+For one session:
+
+```sh
+claude --plugin-dir <path-to>/code-tool
+```
+
+For every session, add the folder to the `env` block of `~/.claude/settings.json`:
+
+```json
+{ "env": { "CLAUDE_CODE_PLUGIN_DIRS": "/absolute/path/to/code-tool" } }
+```
+
+The path must be absolute or start with `~`. Separate several folders with `:`. Claude Code does not read this variable from the settings of a project. See [environment variables](https://code.claude.com/docs/en/env-vars).
+
+## Make sure that it works
+
+1. Start a session with the mod.
+2. Type `/code-tool`. A pane opens. Close it with `esc`.
+3. Ask: `Use the Code tool to print sys.version.` The result shows the Python version and a dim line with the run time.
+
+## Update and uninstall
+
+| Task | Do this |
+| --- | --- |
+| Update | Change the files in the folder (for a git clone, `git pull`). An interactive session reloads the mod. Variables are lost. |
+| Uninstall | Remove `--plugin-dir` or `CLAUDE_CODE_PLUGIN_DIRS`. Then delete `~/.claude/plugins/data/code-tool-inline` (usage records) and the `pluginConfigs` entry, if you made one. |
+
+## Configure
+
+Open `/config`. The rows of the mod are the options below. A change reloads the mod, and variables are lost.
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `timeout` | 120 | Seconds of running time for a call that gives no limit. Time that waits for tool calls does not count. |
+| `maxTimeout` | 600 | The longest limit that the model can ask for. |
+| `backgroundTimeout` | 3600 | The default and the longest limit of a background job. |
+| `python` | empty | The Python command. Empty: the environment that uv finds, else `.venv`, else `python3`. |
+| `bun` | `bun --no-install` | The Bun command. `--no-install` stops Bun from fetching packages. |
+| `steer` | `deny` | What happens to Bash commands. See the table below. |
+
+You can also give options at start, for one session:
+
+```sh
+claude --plugin-dir <path-to>/code-tool --settings '{"pluginConfigs":{"code-tool":{"options":{"timeout":300}}}}'
+```
+
+A project cannot set these options. Its `.claude/settings.json` and `settings.local.json` are ignored for them, also in a trusted folder. Only your user settings, `/config` and `--settings` count.
+
+The command of the `python` and `bun` options is split at spaces and runs without a shell. Use absolute paths; `~` is not expanded.
+
+### `steer`
+
+| Value | Inline Python or JavaScript in Bash (`python3 -c`, `node -e`, heredoc) | Loops and pipelines with three or more text tools | System prompt and Bash description tell Claude to prefer `Code` |
+| --- | --- | --- | --- |
+| `deny` | refused, with the reason | hint | yes |
+| `hint` | hint | hint | yes |
+| `off` | nothing | nothing | no |
+
+A hint appears on the first and then on each fifth such command. Subagents get no refusals and no hints.
+
+## Tune
+
+| Symptom | Change |
+| --- | --- |
+| A call stops with `time limit of 120 s` | Raise `timeout`, or ask for a background job |
+| A long background job stops after an hour | Raise `backgroundTimeout` |
+| The model asks for more than 600 s and gets less | Raise `maxTimeout` |
+| Bash refuses an inline script that you want | Set `steer` to `hint` or `off` |
+| Claude still uses Bash loops | Add the [`AGENTS.md` block](agents.md) |
+| The wrong Python runs, or a package is missing | [Make libraries available](guide.md#make-a-library-available) |
+
+## Troubleshooting
+
+| Message or symptom | Cause and fix |
+| --- | --- |
+| `python did not start: ... No Python found` | Install uv or `python3`. |
+| `ts did not start: bun: command not found` | Install Bun, or set the `bun` option to its absolute path. |
+| Prompts or `refused` for each call | Without a sandbox, `Code` needs an allow rule, your approval or the auto mode classifier. See [Permissions](permissions.md). |
+| Variables are gone | Esc in TypeScript, a reset, a changed option, a reload or a process exit. See [lifetime](how-it-works.md#lifetime-of-variables). |
+| `no sandbox` under the prompt | The `sandbox` setting is off. This is a status, not an error. |
+| The interpreter does not start with the sandbox on | The sandbox is not available on this machine. Fix the sandbox, or turn the setting off. |
+| Writes or network fail in code | The sandbox limits the interpreter. Use `bash()` for that step. |
