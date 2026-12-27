@@ -15,14 +15,14 @@
 
 ## Make targets
 
-| Target       | Does                                                                                                                                          |
-| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `make check` | Biome, Ruff, ty, ShellCheck, shfmt, Prettier for Markdown, `tsc`, `claude plugin validate`, links in the docs, workflows. Under 3 s when warm |
-| `make fix`   | Format and apply safe fixes                                                                                                                   |
-| `make test`  | The mod against Claude Code's engine, then both interpreters over their pipes                                                                 |
-| `make all`   | `check` and `test`                                                                                                                            |
-| `make smoke` | Opt-in: one short session of real Claude Code, to see that a deny rule and a hook's refusal hold. Uses a few Haiku turns                      |
-| `make hooks` | Turn on the pre-commit hook in this clone: gitleaks scans the staged changes for secrets                                                      |
+| Target       | Does                                                                                                                                                                                 |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `make check` | Biome, Ruff, ty, ShellCheck, shfmt, Prettier for Markdown, `tsc`, `claude plugin validate`, links in the docs, workflows. Under 3 s when warm                                        |
+| `make fix`   | Format and apply safe fixes                                                                                                                                                          |
+| `make test`  | The mod against Claude Code's engine, then both interpreters over their pipes                                                                                                        |
+| `make all`   | `check` and `test`                                                                                                                                                                   |
+| `make smoke` | Opt-in: two short sessions of real Claude Code, to see that a deny rule and a hook's refusal hold, and that subagents get `Code` and the output of their jobs. Uses some Haiku turns |
+| `make hooks` | Turn on the pre-commit hook in this clone: gitleaks scans the staged changes for secrets                                                                                             |
 
 You need `bun`, `uv` and `claude`. `make` gets the other tools at pinned versions, and Renovate updates the pins. The type check uses `.claude-plugin/types/`, which Claude Code writes when it loads the mod. Without it, `scripts/types.sh` gets the types that Anthropic publishes.
 

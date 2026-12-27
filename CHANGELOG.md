@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Subagents can start background jobs. The output goes to the subagent that started the job, and wakes it if it had finished.
+- A subagent that a message resumes learns that its variables are gone.
+- Teammates in an agent team no longer see `Code`. Claude Code lets no mod run tools under a teammate, so each call was refused. They use Bash.
+- Usage records mark the background jobs of subagents.
+- The docs say where Code Mode does not run and codecell does: through gateways and proxies, and with non-Anthropic models. Tested with Qwen 3.5 through a local gateway. The guide has a section on subagents.
+
 ## 0.5.2 (2026-12-27)
 
 - The `/codecell` pane has four tabs. Home shows both interpreters, what runs with its time limit, the last calls and the versions. Runtimes shows the versions of Python, Bun, uv and Claude Code, and the tools that code called. Settings changes the options in place.

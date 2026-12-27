@@ -16,7 +16,10 @@ const kernels = new Map<string, Kernel>()
 // Why a kernel's variables are gone, until the model has been told.
 const lostState = new Map<
   string,
-  'restarted' | 'restarted in the new project folder' | 'reset by the user'
+  | 'restarted'
+  | 'restarted in the new project folder'
+  | 'reset by the user'
+  | 'closed when your last turn ended'
 >()
 
 export const keyOf = (agentId: string | undefined, language: Language) =>
@@ -91,8 +94,12 @@ export async function endTurn($: EngineInterface, agentId: string | undefined) {
   for (const language of LANGUAGES) {
     const key = keyOf(agentId, language)
 
-    if (agentId) await drop($, key)
-    else await settleCell($, key)
+    if (!agentId) await settleCell($, key)
+    else if (kernels.has(key)) {
+      await drop($, key)
+      // A message can resume the subagent, which still thinks it has them.
+      lostState.set(key, 'closed when your last turn ended')
+    }
   }
   await closeLeft($)
 }
