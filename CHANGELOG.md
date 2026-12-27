@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.2 (2026-12-27)
+
+- The `/codecell` pane has four tabs. Home shows both interpreters, what runs with its time limit, the last calls and the versions. Runtimes shows the versions of Python, Bun, uv and Claude Code, and the tools that code called. Settings changes the options in place.
+- The first line of the pane has the version of the mod.
+- `/codecell` takes words: `status`, `runtimes`, `doctor`, `calls`, `get`, `set`, `unset`, `stop`, `reset`, `help`, with suggestions as you type. `/code-cell` works too.
+
 ## 0.5.1 (2026-12-27)
 
 - The model names the language in each `Code` call: `language` is required, and the tool's text no longer presents Python as the default. A call without it still runs as Python.
