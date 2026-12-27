@@ -39,6 +39,11 @@ def slowly(_call):
     return {"text": ""}
 
 
+def saved_to_a_file(_call):
+    """What Claude Code gives for a long output: the start of it, and the file with all of it."""
+    return {"text": "the start", "data": {"persistedOutputPath": __file__}}
+
+
 def echo(call):
     return {"text": call["tool"], "data": [call["tool"]]}
 
@@ -147,6 +152,7 @@ def table(rows):
 
 
 BIG = {"has": ("bytes cut",)}
+WHOLE = len(Path(__file__).read_text())
 
 SCENARIOS = {
     "the last expression is printed and variables stay": {
@@ -188,6 +194,10 @@ SCENARIOS = {
     "a tool call gives its text and data": {
         "py": [Cell("r = bash('ls')\nprint(r, r.data)", "ran ls {'n': 1}\n")],
         "ts": [Cell("const r = await bash('ls'); console.log(`${r}`, r.data.n, r.trim())", "ran ls 1 ran ls\n")],
+    },
+    "a long command output arrives whole": {
+        "py": [Cell("print(len(bash('x')))", f"{WHOLE}\n", reply=saved_to_a_file)],
+        "ts": [Cell("console.log((await bash('x')).length)", f"{WHOLE}\n", reply=saved_to_a_file)],
     },
     # The names the mod's bridge answers to.
     "jobs() and stop() reach the mod": {

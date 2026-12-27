@@ -115,8 +115,12 @@ def tool(name, /, **arguments):
         _calls.pop(call_id, None)
     if reply.get("error") is not None:
         raise ToolError(f"{name}: {reply['error']}")
-    result = ToolResult(reply.get("text") or "")
-    result.data = reply.get("data")
+    data = reply.get("data")
+    # Claude Code saves a long output to a file and shows only its start.
+    saved = data.get("persistedOutputPath") if isinstance(data, dict) else None
+    text = Path(saved).read_text("utf-8", "replace") if saved else reply.get("text") or ""
+    result = ToolResult(text)
+    result.data = data
     return result
 
 

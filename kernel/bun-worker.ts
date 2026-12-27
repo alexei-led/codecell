@@ -28,8 +28,13 @@ async function tool(name: string, input: Record<string, unknown> = {}) {
   })
 
   if (reply.error != null) throw new ToolError(`${name}: ${reply.error}`)
+  // Claude Code saves a long output to a file and shows only its start.
+  const saved = (reply.data as { persistedOutputPath?: string } | undefined)
+    ?.persistedOutputPath
+  const text = saved ? await Bun.file(saved).text() : (reply.text ?? '')
+
   // Reads as the tool's text; `.data` is its structured result.
-  return Object.assign(new String(reply.text ?? ''), { data: reply.data })
+  return Object.assign(new String(text), { data: reply.data })
 }
 
 const bash = (command: string, input: Record<string, unknown> = {}) =>

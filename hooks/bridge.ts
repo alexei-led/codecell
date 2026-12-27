@@ -69,6 +69,10 @@ export async function runTool(
     return { error: ran.deny }
   }
   if (ran.isError) return { error: ran.text ?? 'the tool failed' }
-  tally.chars += ran.text?.length ?? 0
+
+  // Set when the text is only the start of a long output; the kernel reads the rest.
+  const { persistedOutputSize } = (ran.result ?? {}) as { persistedOutputSize?: number }
+
+  tally.chars += persistedOutputSize ?? ran.text?.length ?? 0
   return { text: ran.text, data: ran.result }
 }
