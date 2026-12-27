@@ -7,18 +7,21 @@ import type {
 } from 'claude-code'
 import type { Call, Language, Runtimes, View } from '../types'
 import { reset, save } from './actions'
-import { factsOf } from './card'
+import { factsOf, warningOf } from './card'
 import { stopJob } from './jobs'
 import type { Limits } from './limits'
 import { clearProblem, publish, textOf } from './live'
 import {
+  CHOICE_ABOUT,
+  type ChoiceName,
+  isChoice,
   isProgram,
   LONGEST,
   type Manifest,
   NAMES,
+  OPTIONS,
   type OptionName,
   parse,
-  STEER_ABOUT,
   shown,
   type Values,
   valuesOf,
@@ -486,6 +489,7 @@ export function oneCall($: EngineInterface, screen: Screen, call: Call) {
       <Text dimColor wrap="truncate">
         {`  ${time(call.at)} · ${short(call.language)} · ${factsOf(call)}`}
       </Text>
+      {warningOf(call) && <Text color="warning">{`  ${warningOf(call)}`}</Text>}
       <Box gap={1}>
         <Button key={item('back')} label="‹ back" hotkey="b" onPress={back} />
         <Button
@@ -631,7 +635,6 @@ export function draftOf({ options, manifest, draft }: Screen) {
 }
 
 const METER_MAX = { maxTimeout: LONGEST, backgroundTimeout: 7200 } as const
-const STEER = ['deny', 'hint', 'off']
 
 const isNumber = (name: string): name is NumberName =>
   ['timeout', 'maxTimeout', 'backgroundTimeout'].includes(name)
@@ -642,8 +645,11 @@ type NumberName = 'timeout' | 'maxTimeout' | 'backgroundTimeout'
 export function adjusted(screen: Screen, row: string, direction: 1 | -1) {
   const { next } = draftOf(screen)
 
-  if (row === 'steer')
-    return STEER[(STEER.indexOf(String(next.steer)) + STEER.length + direction) % 3]
+  if (isChoice(row)) {
+    const values: readonly string[] = OPTIONS[row].values
+
+    return values.at((values.indexOf(String(next[row])) + direction) % values.length)
+  }
   return isNumber(row) ? stepped(row, next, direction) : undefined
 }
 
@@ -723,6 +729,28 @@ export function settings($: EngineInterface, screen: Screen) {
       </Box>
     )
   }
+  const choice = (name: ChoiceName) => (
+    <Box flexDirection="column">
+      <Box flexWrap="wrap">
+        {label(name)}
+        <Box gap={1}>
+          {OPTIONS[name].values.map(value => (
+            <Button
+              key={`${name}-${value}`}
+              plain
+              label={`${next[name] === value ? '●' : '○'} ${value}`}
+              dimColor={next[name] !== value}
+              onPress={() => change(name, value)}
+            />
+          ))}
+        </Box>
+      </Box>
+      <Text dimColor wrap="truncate">
+        {'  '}
+        {CHOICE_ABOUT[name][String(next[name])]}
+      </Text>
+    </Box>
+  )
   const program = (name: 'python' | 'bun') => (
     <Box>
       {label(name)}
@@ -746,27 +774,18 @@ export function settings($: EngineInterface, screen: Screen) {
       )}
       {card(
         screen,
-        'Bash and commands',
+        'When Claude uses Code',
+        undefined,
+        <Box flexDirection="column">
+          {choice('use')}
+          {choice('steer')}
+        </Box>,
+      )}
+      {card(
+        screen,
+        'Commands',
         <Text color="warning">{width >= NARROW && 'commands run as programs'}</Text>,
         <Box flexDirection="column">
-          <Box flexWrap="wrap">
-            {label('steer')}
-            <Box gap={1}>
-              {STEER.map(value => (
-                <Button
-                  key={`steer-${value}`}
-                  plain
-                  label={`${next.steer === value ? '●' : '○'} ${value}`}
-                  dimColor={next.steer !== value}
-                  onPress={() => change('steer', value)}
-                />
-              ))}
-            </Box>
-          </Box>
-          <Text dimColor wrap="truncate">
-            {'  '}
-            {STEER_ABOUT[String(next.steer)]}
-          </Text>
           {program('python')}
           {program('bun')}
         </Box>,

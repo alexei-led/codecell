@@ -3,6 +3,8 @@ import { reset, save } from './actions'
 import { stopJob } from './jobs'
 import { readView } from './live'
 import {
+  CHOICE_ABOUT,
+  isChoice,
   isOption,
   isProgram,
   type Manifest,
@@ -10,7 +12,6 @@ import {
   OPTIONS,
   type OptionName,
   parse,
-  STEER_ABOUT,
   shown,
   valuesOf,
 } from './options'
@@ -89,7 +90,7 @@ export function suggestions({ text, start, token }: Token, jobs: string[]) {
   if (word !== 'set' || !isOption(option)) return []
   return OPTIONS[option].values.filter(fits).map(value => ({
     text: value,
-    description: option === 'steer' ? STEER_ABOUT[value] : undefined,
+    description: isChoice(option) ? CHOICE_ABOUT[option][value] : undefined,
   }))
 }
 

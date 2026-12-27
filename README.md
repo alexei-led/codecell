@@ -39,7 +39,7 @@ Start a new session and type `/codecell`: the pane opens, with what runs and on 
 
 <img alt="Animated tour of the pane: Home with a running call, a background job and the versions; Calls; Runtimes with the tools called from code; Settings; and the command typeahead." src="docs/assets/screen-tour.gif" width="840">
 
-<!-- Animation, five frames from a real session. Home: version 0.5.0, a Python card (running, .venv) and a TypeScript card (Bun, idle), a running call with a bar of its time limit, a background job, recent calls and the versions of Python, Bun, uv and Claude Code. Calls: two past calls. Runtimes: the same versions, sandbox on, and how often code called Read. Settings: the time limits with arrows, Bash steering and the Python and Bun commands. Last frame: the prompt "/codecell s" with its suggestions. -->
+<!-- Animation, five frames from a real session. Home: version 0.5.0, a Python card (running, .venv) and a TypeScript card (Bun, idle), a running call with a bar of its time limit, a background job, recent calls and the versions of Python, Bun, uv and Claude Code. Calls: two past calls. Runtimes: the same versions, sandbox on, and how often code called Read. Settings: the time limits with arrows, and how much Claude uses Code. Last frame: the prompt "/codecell s" with its suggestions. -->
 
 The options and the main actions have commands too, and the words complete as you type:
 

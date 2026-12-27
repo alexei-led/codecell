@@ -7,6 +7,7 @@ import { callCode, runCode, type Setup } from './code'
 import { ALIAS, ARGUMENT_HINT, NAME, runCommand, suggestions } from './command'
 import { listJobs } from './jobs'
 import { readSandbox } from './kernel'
+import { readLevel } from './levels'
 import { readLimits } from './limits'
 import {
   clearProblem,
@@ -20,7 +21,6 @@ import {
 import { drawPane, PANE, pressKey, restorePane, setFocused } from './pane'
 import { dropMain, endTurn } from './pool'
 import { findRuntimes } from './runtimes'
-import { BASH_NOTE, PROMPT } from './steer'
 import { codeTool, TOOL } from './tool'
 import { save } from './usage'
 import { check, forgetRuntimes, setOptions } from './versions'
@@ -28,6 +28,7 @@ import { check, forgetRuntimes, setOptions } from './versions'
 /** What the mod hooks. Each hook's work is in the module it names. */
 export const register: Register = (on, options) => {
   const limits = readLimits(options)
+  const { when, steering } = readLevel(options)
   const setup: Setup = { options, limits, broken: new Set(), isInteractive: true }
 
   setOptions(options)
@@ -45,7 +46,7 @@ export const register: Register = (on, options) => {
     await publish($)
     // A hook that throws is skipped, and the tool would be gone.
     runtimes ??= findRuntimes($, options).catch(() => '')
-    return { value: [...listed.value, codeTool(limits, await runtimes)] }
+    return { value: [...listed.value, codeTool(limits, when, await runtimes)] }
   })
 
   on('tool.call', { tool: TOOL }, ($, e, next) => callCode($, e, next)).catch(
@@ -169,7 +170,7 @@ export const register: Register = (on, options) => {
 
   on('tool.call', { tool: 'Bash' }, ($, e, next) => steerBash($, e, next, setup))
 
-  if (options.steer === 'off') return
+  if (!steering) return
 
   on('prompt.compose', async (_, e, next) => {
     const { sections } = await next(e)
@@ -179,7 +180,7 @@ export const register: Register = (on, options) => {
     return {
       sections: [
         ...sections,
-        { id: 'codecell:prefer-code', text: PROMPT, scope: 'session' },
+        { id: 'codecell:when-to-use', text: steering.prompt, scope: 'session' },
       ],
     }
   })
@@ -189,7 +190,7 @@ export const register: Register = (on, options) => {
 
     return {
       ...described,
-      description: `${BASH_NOTE}\n\n${described.description}`,
+      description: `${steering.note}\n\n${described.description}`,
     }
   })
 }

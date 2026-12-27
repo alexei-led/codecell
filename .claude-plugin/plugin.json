@@ -45,12 +45,19 @@
       "description": "The default and the most for a background run",
       "default": 3600
     },
+    "use": {
+      "type": "string",
+      "title": "Use of Code",
+      "description": "How much Claude is told to use Code. low: only for what Bash and the other tools do badly; balanced: for loops, parsing, counts, joins and long output; high: for each step of more than one command; max: for all commands, reads and searches",
+      "options": ["low", "balanced", "high", "max"],
+      "default": "balanced"
+    },
     "steer": {
       "type": "string",
       "title": "Bash steering",
-      "description": "deny: refuse inline Python and JavaScript in Bash and hint on loops and long pipelines; hint: only hint; off: leave Bash alone",
-      "options": ["deny", "hint", "off"],
-      "default": "deny"
+      "description": "Inline Python and JavaScript in Bash. auto: off when use is low, hint when it is balanced, else deny; deny: refuse it; hint: only hint when a command starts with it; off: leave Bash alone",
+      "options": ["auto", "deny", "hint", "off"],
+      "default": "auto"
     }
   }
 }

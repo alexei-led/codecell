@@ -20,6 +20,7 @@ test('the typeahead offers the words, options and values after the command', () 
     // A value comes next, so the row leaves room for it.
     ['/codecell set t', ['timeout ']],
     ['/codecell set steer h', ['hint']],
+    ['/codecell set use b', ['balanced']],
     ['/codecell get b', ['backgroundTimeout', 'bun']],
     ['/model s', []],
     ['set s', []],
@@ -61,7 +62,8 @@ test('a value that the limits or the kind rule out is refused', () => {
     timeout: 120,
     maxTimeout: 600,
     backgroundTimeout: 3600,
-    steer: 'deny',
+    use: 'balanced',
+    steer: 'auto',
     python: '',
     bun: 'bun',
   }
@@ -70,7 +72,8 @@ test('a value that the limits or the kind rule out is refused', () => {
   expect(problemWith('maxTimeout', 1141, values)).toMatch(/at most 1140/)
   expect(problemWith('maxTimeout', 60, values)).toMatch(/at least timeout/)
   expect(problemWith('timeout', Number.NaN, values)).toMatch(/whole number/)
-  expect(problemWith('steer', 'no', values)).toMatch(/deny, hint or off/)
+  expect(problemWith('steer', 'no', values)).toMatch(/auto, deny, hint, off/)
+  expect(problemWith('use', 'max', values)).toBeUndefined()
   expect(problemWith('timeout', 600, values)).toBeUndefined()
 })
 

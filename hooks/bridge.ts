@@ -26,6 +26,10 @@ export type Tally = {
   waitedMs: number
   last?: string
   refused?: string
+  /** Paths of the files that Edit and Write changed. */
+  edited: Set<string>
+  /** Commands that asked to run outside the sandbox. */
+  unsandboxed: number
 }
 
 export const emptyTally = (): Tally => ({
@@ -35,6 +39,8 @@ export const emptyTally = (): Tally => ({
   pending: 0,
   since: 0,
   waitedMs: 0,
+  edited: new Set(),
+  unsandboxed: 0,
 })
 
 /**
@@ -94,7 +100,9 @@ export async function runTool(
   }
   // Not a refused one: its name can be any text, and these go to the usage records.
   tally.calls[tool] = (tally.calls[tool] ?? 0) + 1
+  if (tool === 'Bash' && input.dangerouslyDisableSandbox === true) tally.unsandboxed++
   if (ran.isError) return { error: ran.text ?? 'the tool failed' }
+  if (tool === 'Edit' || tool === 'Write') tally.edited.add(String(input.file_path))
 
   // Set when the text is only the start of a long output: the kernel reads the rest
   // from the file. Claude Code's published types do not have these two fields, so

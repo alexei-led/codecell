@@ -10,7 +10,7 @@ import type { Call, Language, Outcome, View } from '../types'
 import { type Tally, waitedMs } from './bridge'
 import { listJobs } from './jobs'
 import { idle } from './pool'
-import { clock, ENDINGS, plural, short } from './text'
+import { clock, ENDINGS, lineOf, plural, short } from './text'
 import type { Usage } from './usage'
 
 const SHOW_AFTER_MS = 3000
@@ -174,14 +174,15 @@ type Finished = {
   title: string
   code: string
   output: string
-  /** An inner call that was refused. */
-  refused?: string
+  /** What the code's own tool calls came to. Missing when it did not run. */
+  tally?: Tally
 }
 
 /** Keeps a finished call for its card and the pane. */
 export async function keep($: EngineInterface, usage: Usage, finished: Finished) {
-  const { id, jobId, title, code, output, refused } = finished
+  const { id, jobId, title, code, output, tally } = finished
   const { outcome, innerCalls, innerChars = 0 } = usage
+  const refused = tally?.refused
 
   if (refused) problem = { text: `refused: ${refused}`, callId: id }
   else if (PROBLEMS.includes(outcome))
@@ -202,6 +203,9 @@ export async function keep($: EngineInterface, usage: Usage, finished: Finished)
     keptChars: innerChars,
     note: refused,
     tools: innerCalls,
+    edited: [...(tally?.edited ?? [])].map(path => lineOf(path.split('/').at(-1) ?? '')),
+    // Without a sandbox the flag changes nothing.
+    unsandboxed: usage.isSandboxed ? tally?.unsandboxed : 0,
   }
 
   recent = [ended, ...recent].slice(0, RECENT)

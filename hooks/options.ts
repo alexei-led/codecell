@@ -21,9 +21,13 @@ export const OPTIONS = {
     values: ['1800', '3600', '7200'],
     step: 600,
   },
+  use: {
+    about: 'how much Claude is told to use Code',
+    values: ['low', 'balanced', 'high', 'max'],
+  },
   steer: {
-    about: 'what happens to scripts in Bash',
-    values: ['deny', 'hint', 'off'],
+    about: 'what happens to inline code in Bash',
+    values: ['auto', 'deny', 'hint', 'off'],
   },
   python: {
     about: 'Python command; auto: uv finds it',
@@ -44,10 +48,25 @@ export const NAMES = Object.keys(OPTIONS) as OptionName[]
 
 export const isOption = (name: string): name is OptionName => name in OPTIONS
 
-export const STEER_ABOUT: Record<string, string> = {
-  deny: 'refuses inline Python and JavaScript in Bash',
-  hint: 'only hints',
-  off: 'leaves Bash alone',
+/** An option with a few named values. */
+export type ChoiceName = 'use' | 'steer'
+
+export const isChoice = (name: string): name is ChoiceName =>
+  name === 'use' || name === 'steer'
+
+export const CHOICE_ABOUT: Record<ChoiceName, Record<string, string>> = {
+  use: {
+    low: 'only for what Bash and the other tools do badly',
+    balanced: 'for loops, parsing, counts, joins and long output',
+    high: 'for each step of more than one command',
+    max: 'for all commands, reads and searches',
+  },
+  steer: {
+    auto: 'low: off, balanced: hint, high and max: deny',
+    deny: 'refuses inline Python and JavaScript in Bash',
+    hint: 'hints when a command starts with inline code',
+    off: 'leaves Bash alone',
+  },
 }
 
 /** These name a program that the mod runs. */
@@ -66,7 +85,8 @@ const FALLBACK: Manifest = {
     timeout: 120,
     maxTimeout: 600,
     backgroundTimeout: 3600,
-    steer: 'deny',
+    use: 'balanced',
+    steer: 'auto',
     python: '',
     bun: 'bun --no-install --no-env-file',
   },
@@ -106,7 +126,7 @@ export function parse(
 ): string | number {
   if (text === 'default') return defaults[name]
   if (name === 'python' && text === 'auto') return ''
-  if (name === 'python' || name === 'bun' || name === 'steer') return text.trim()
+  if (isProgram(name) || isChoice(name)) return text.trim()
   return Number(text)
 }
 
@@ -116,10 +136,13 @@ export function problemWith(
   value: string | number,
   values: Values,
 ): string | undefined {
-  if (name === 'steer')
-    return ['deny', 'hint', 'off'].includes(String(value))
+  if (isChoice(name)) {
+    const values: readonly string[] = OPTIONS[name].values
+
+    return values.includes(String(value))
       ? undefined
-      : 'steer is deny, hint or off'
+      : `${name} is one of ${values.join(', ')}`
+  }
   if (name === 'python') return undefined
   if (name === 'bun') return String(value).trim() ? undefined : 'bun needs a command'
 

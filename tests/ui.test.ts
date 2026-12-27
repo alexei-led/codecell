@@ -146,6 +146,45 @@ for (const [by, refusal, isCut] of [
     await band.unmount()
   })
 
+// The folded code hides both from the user.
+for (const [tool, input, line] of [
+  ['Edit', { file_path: '/project/app/a.ts' }, /edited a\.ts/],
+  [
+    'Bash',
+    { command: 'gh pr list', dangerouslyDisableSandbox: true },
+    /1 command asked to run outside the sandbox/,
+  ],
+] as const)
+  test(`a card says what its code did with ${tool}`, async ($, on) => {
+    fakeKernel(on, tool, input)
+    on('agent.call', async (_, e) =>
+      e.tool === 'Code'
+        ? { value: await $.tool.run({ tool: 'Code', tool_use_id: 't1', code: 'x' }) }
+        : { value: { result: {}, text: 'done' } },
+    )
+    mock.session(on)
+    await $.tool.call({ tool: 'Code', tool_use_id: 't1', code: 'x' })
+
+    const card = await $.ui.mount({
+      plugin: 'codecell',
+      component: 'ToolUse',
+      requestId: 't1',
+      surface: 'terminal',
+      props: {
+        tool: 'Code',
+        tool_use_id: 't1',
+        input: { code: 'x' },
+        output: 'done',
+        isRunning: false,
+        isErrored: false,
+        isInterrupted: false,
+      },
+    } as never)
+
+    expect(JSON.stringify(await card.drawn())).toMatch(line)
+    await card.unmount()
+  })
+
 test('a card can open an output of one long line', async $ => {
   const card = await $.ui.mount({
     plugin: 'codecell',

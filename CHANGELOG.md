@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- New option `use`: how much Claude is told to use `Code`, with the levels `low`, `balanced`, `high` and `max`. The default is `balanced`: `Code` for loops, parsing, counts, joins, many similar calls and long output, Bash for plain commands, Read and Edit for files. For the text of 0.5.2, set `use` to `high`.
+- `steer` has a new default, `auto`, which follows `use`. By default Bash no longer refuses inline Python and JavaScript; it hints when a command starts with it. `deny`, `hint` and `off` work as before for inline code. `off` no longer removes the text about `Code` from the system prompt: set `use` to `low` for that.
+- Bash loops and long pipelines get no hint any more.
+- The tool's text asks for each shell command to go through `bash()`, not only git and gh, and for file changes with Edit or Write.
+- A card names the files that its code changed with Edit and Write, and says when commands asked to run outside the sandbox.
+
 ## 0.5.2 (2026-12-27)
 
 - The `/codecell` pane has four tabs. Home shows both interpreters, what runs with its time limit, the last calls and the versions. Runtimes shows the versions of Python, Bun, uv and Claude Code, and the tools that code called. Settings changes the options in place.

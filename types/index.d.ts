@@ -51,6 +51,10 @@ export type Call = {
   note?: string
   /** How often the code called each tool. */
   tools?: Record<string, number>
+  /** Names of the files that the code changed with Edit and Write. */
+  edited?: string[]
+  /** How many commands of the code asked to run outside the sandbox. */
+  unsandboxed?: number
 }
 
 /** What the machine has, for the pane and `/codecell runtimes`. */

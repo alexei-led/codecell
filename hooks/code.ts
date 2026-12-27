@@ -124,7 +124,7 @@ export async function callCode($: CallHook[0], e: CallHook[1], next: CallHook[2]
       title: titleOf(title, code),
       code,
       output: text,
-      refused: run.tally?.refused,
+      tally: run.tally,
     })
   }
   if (!next.signal.aborted) await publish($)

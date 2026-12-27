@@ -1,13 +1,11 @@
 import type { MatchedHook } from 'claude-code'
 import type { Setup } from './code'
-import { type Advice, steer } from './steer'
+import { readSteer } from './levels'
+import { steer } from './steer'
 import { TOOL } from './tool'
 import { record, save, type Usage } from './usage'
 
 type Hook = Parameters<MatchedHook<'tool.call', { tool: 'Bash' }>>
-
-const isInline = (advice: Advice | undefined) =>
-  advice === 'use-python' || advice === 'use-ts'
 
 let hints = 0
 
@@ -25,23 +23,25 @@ async function canRunCode($: Hook[0], isInteractive: boolean) {
 
 /**
  * The model's Bash call. The steer option: `deny` refuses inline code in a language
- * that starts here, and any value but `off` hints at what could be code.
+ * that starts here, and `hint` says after a command that starts with some to use the tool.
  */
 export async function steerBash(
   $: Hook[0],
   e: Hook[1],
   next: Hook[2],
-  { options: { steer: mode }, broken, isInteractive }: Setup,
+  { options, broken, isInteractive }: Setup,
 ) {
   // bash() in a cell is this mod's own call.
   if (next.origin.plugin !== 'engine') return next(e)
 
   const startedAt = Date.now()
+  const mode = readSteer(options)
   // A subagent may not have the tool.
-  const found = mode === 'off' || e.agentId ? undefined : steer(e.command)
+  const found =
+    mode === 'off' || e.agentId ? undefined : steer(e.command, mode === 'hint')
   const advice = found && (await canRunCode($, isInteractive)) ? found : undefined
   const language = advice === 'use-ts' ? 'ts' : 'python'
-  const isRefused = mode === 'deny' && isInline(advice) && !broken.has(language)
+  const isRefused = mode === 'deny' && advice !== undefined && !broken.has(language)
   const ran = isRefused
     ? {
         deny: `Run this with ${TOOL} instead, language "${language}": same code, no shell quoting, and variables stay for the next call. Inside it, bash("...") runs shell commands.`,
