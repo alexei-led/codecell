@@ -41,7 +41,7 @@ The path must be absolute or start with `~`. Separate several folders with `:`. 
 ## Make sure that it works
 
 1. Start a session with the mod.
-2. Type `/codecell`. A pane opens. Close it with `esc`.
+2. Type `/codecell`. A pane opens, with the versions of what the mod runs. Close it with `esc`. `/codecell doctor` says what is missing.
 3. Ask: `Use the Code tool to print sys.version.` A card shows the Python version and the run time.
 
 ## Update and uninstall
@@ -53,7 +53,7 @@ The path must be absolute or start with `~`. Separate several folders with `:`. 
 
 ## Configure
 
-Open `/config`. The rows of the mod are the options below. A change reloads the mod, and variables are lost.
+Open `/config`, the Settings tab of the `/codecell` pane, or type `/codecell set <option> <value>`. All three change the same values, the options below. They are kept in your user settings, under `pluginConfigs`: the mod has no file of its own. A change reloads the mod, and variables are lost.
 
 | Option              | Default                          | Meaning                                                                                                                                   |
 | ------------------- | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |

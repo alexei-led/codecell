@@ -479,7 +479,111 @@ def hero(theme):
     s.save("hero", theme)
 
 
+# One step of the flow animation: (caption, the station that lights up, the dot's path).
+STEP = 2.8
+FLOW = [
+    ("Claude writes one script", "model", [(190, 133), (232, 133)]),
+    ("Claude Code checks it: deny rules, then an allow rule, the classifier or you", "tool", [(380, 133), (422, 133)]),
+    ("It runs in an interpreter that keeps its variables", "run", [(530, 133), (530, 133)]),
+    ("Each tool() and bash() in it passes the same check", "mod", [(638, 115), (682, 115), (682, 151), (638, 151)]),
+    ("Only what the script prints goes back to Claude", "model", [(530, 210), (530, 262), (105, 262), (105, 212)]),
+]
+
+
+def flow(theme):
+    s = Svg(
+        840,
+        372,
+        theme,
+        "One Code call. Claude writes a script. Claude Code checks it. An interpreter runs it and keeps "
+        "its variables. Each tool call in the script passes the same check. Only the printed text goes back.",
+    )
+    total = STEP * len(FLOW)
+
+    def during(name, n, on="opacity:1", off="opacity:0"):
+        """A style rule that holds `on` for the seconds of step n."""
+        start, end = n * STEP / total * 100, (n + 1) * STEP / total * 100
+        fade = 0.25 / total * 100
+        frames = f"{start + fade:.2f}%,{end - fade:.2f}%{{{on}}}"
+        edges = "".join(f"{p:.2f}%{{{off}}}" for p in (start, end))
+        rest = f"0%{{{off}}}" if n else ""
+        last = f"100%{{{off}}}" if n + 1 < len(FLOW) else ""
+        s.style += f"@keyframes {name}{{{rest}{edges}{frames}{last}}}"
+        s.style += f".{name}{{opacity:0;animation:{name} {total:g}s infinite}}"
+
+    stations = [
+        (20, 170, "model", "Claude", ["writes a script,", "reads one result"]),
+        (232, 148, "tool", "Check", ["rules · classifier", "or your yes"]),
+        (422, 216, "run", "Interpreter", ["Python or TypeScript", "variables stay"]),
+        (682, 138, "mod", "Tools", ["Read · Bash", "Edit · MCP"]),
+    ]
+    for x, w, tone, title, lines in stations:
+        s.card(x, 56, w, 154, title, lines, tone)
+    s.line([(190, 133), (230, 133)])
+    s.line([(380, 133), (420, 133)])
+    s.line([(638, 115), (680, 115)], "mod")
+    s.line([(682, 151), (640, 151)], "mod")
+    s.line([(530, 210), (530, 262), (105, 262), (105, 212)], "run")
+    s.text(318, 254, "printed text only", 14, "run", "middle", 700)
+    s.text(660, 104, "call", 12.5, "muted", "middle")
+    s.text(660, 170, "result", 12.5, "muted", "middle")
+
+    for n, (caption, tone, points) in enumerate(FLOW):
+        x, w = next((x, w) for x, w, t, *_ in stations if t == tone)
+        during(f"lit{n}", n)
+        s.add(f'<g class="lit{n}">')
+        s.rect(x - 4, 52, w + 8, 162, "none", tone, 13, 4)
+        s.text(420, 30, f"{n + 1}. {caption}", 17, "ink", "middle", 700)
+        s.add("</g>")
+
+        # The dot goes along its path while the step lasts.
+        start = n * STEP / total * 100
+        (x0, y0), moves = points[0], points[1:]
+        legs = "".join(
+            f"{start + (0.3 + (i + 1) * (STEP - 0.8) / len(moves)) / total * 100:.2f}%"
+            f"{{transform:translate({px - x0}px,{py - y0}px)}}"
+            for i, (px, py) in enumerate(moves)
+        )
+        s.style += (
+            f"@keyframes go{n}{{0%,{start + 0.3 / total * 100:.2f}%{{transform:translate(0px,0px)}}{legs}}}"
+            f".go{n}{{animation:go{n} {total:g}s linear infinite}}"
+        )
+        s.add(f'<g class="lit{n}"><g class="go{n}">')
+        s.add(f'<circle cx="{x0}" cy="{y0}" r="8" fill="{s.colour(tone)}" stroke="{s.colour("bg")}" stroke-width="2"/>')
+        s.add("</g></g>")
+
+    # What the model reads against what stays in the interpreter.
+    for y, label, tone, width, steps in [
+        (306, "into model context", "model", 14, 4),
+        (338, "kept in the interpreter", "run", 520, 2),
+    ]:
+        s.text(20, y + 12, label, 14, tone, weight=700)
+        s.rect(220, y, 600, 16, "panel", "line", 5, 1)
+        start = (steps * STEP + 0.4) / total * 100
+        s.style += (
+            f"@keyframes grow{steps}{{0%,{start:.2f}%{{transform:scaleX(0)}}"
+            f"{start + 12:.2f}%,100%{{transform:scaleX(1)}}}}"
+            f".grow{steps}{{transform-origin:220px 0;animation:grow{steps} {total:g}s ease-out infinite}}"
+        )
+        s.add(f'<g class="grow{steps}">')
+        s.rect(220, y, width, 16, tone, tone, 5, 0)
+        s.add("</g>")
+
+    s.text(820, 366, "A sketch, not a measurement", 11.5, "muted", "end")
+
+    # Without motion: no dot, one caption for all.
+    s.add('<g class="still">')
+    s.text(420, 30, "One Code call", 17, "ink", "middle", 700)
+    s.add("</g>")
+    s.style += (
+        ".still{display:none}@media (prefers-reduced-motion:reduce){g[class]{animation:none!important}"
+        "[class^=lit]{display:none}.still{display:inline}}"
+    )
+    s.save("flow", theme)
+
+
 for theme in THEMES:
+    flow(theme)
     architecture(theme)
     permissions(theme)
     lifetime(theme)

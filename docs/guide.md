@@ -88,32 +88,67 @@ The row appears for a long call, a background job or a problem, and only then. A
 
 ### The pane
 
-`/codecell` or a click on the row opens the pane, also while Claude works:
+`/codecell` (or `/code-cell`) and a click on the row open the pane, also while Claude works. Its first line has the version of the mod, what runs and whether the sandbox is on.
 
-<img alt="The pane has the tabs Now, Calls, Setup and a help button. Now lists the running call and a background job, each with a stop button." src="assets/screen-pane.png" width="840">
+<img alt="The Home tab: a Python card that runs and a TypeScript card, a running call with a stop button and a bar of its time limit, a background job, recent calls and the versions." src="assets/screen-pane.png" width="840">
 
-<!-- Screenshot of the pane, tab "1 Now": a Python call that runs for 00:08 with 2 calls, its title and a stop button; job1 that runs for 00:15, its title and the buttons "stop" and "copy output path". The last line lists the keys. -->
+<!-- Screenshot of the pane, tab "1 Home": cards for Python (running, 3.15.2, .venv/bin/python) and TypeScript (idle, Bun 1.5.0); a running Python call with its stop button and a bar of its time limit; job1 with stop and copy path; recent calls; the versions of Python, Bun, uv and Claude Code. -->
 
-| Tab   | Content                                                                                               |
-| ----- | ----------------------------------------------------------------------------------------------------- |
-| Now   | A problem, the running call, background jobs, idle interpreters                                       |
-| Calls | The last 20 calls. Open one to see its code and output, copy the code, or go to it in the transcript. |
-| Setup | Interpreters, sandbox, steering and limits                                                            |
+| Tab      | Content                                                                                                                                          |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Home     | A problem, both interpreters, the running call, background jobs, the last calls, versions                                                        |
+| Calls    | The last 20 calls. Open one to see its code and output, copy the code, or go to it in the transcript.                                            |
+| Runtimes | The versions of Python, Bun, uv and Claude Code, where Python comes from, the sandbox, and which tools the code called                           |
+| Settings | The [options](install.md#configure). Change them with `‹` `›`, `-` `+` or a click, then save. A save loads the mod again, so variables are lost. |
 
-| Key                  | Action                                                                           |
-| -------------------- | -------------------------------------------------------------------------------- |
-| `1` `2` `3`, `←` `→` | Change the tab                                                                   |
-| `j` `k`, `tab`       | Go to the next or previous item                                                  |
-| `enter`              | Open or press the item                                                           |
-| `s`                  | Stop the running call                                                            |
-| `x`                  | Stop the oldest job. Claude learns it with your next prompt, and no turn starts. |
-| `r`                  | Reset the idle interpreters (asks first)                                         |
-| `d`                  | Dismiss a problem                                                                |
-| `t`, `c`             | In an open call: go to it in the transcript, copy its code                       |
-| `?`                  | Show all keys                                                                    |
-| `esc`                | Back. In a list: close                                                           |
+The bar of a running call measures its time limit. Like the limit, it counts the time the code runs, not the time it waits for tools.
+
+<img alt="The Runtimes tab: Python and Bun with their versions, uv, Claude Code and the sandbox, and a bar chart of the tools that code called." src="assets/screen-runtimes.png" width="840">
+
+<!-- Screenshot of the tab "3 Runtimes": Python 3.15.2 from .venv/bin/python, Bun 1.5.0 for TypeScript and JavaScript, uv 0.14.0, Claude Code 2.1.358, sandbox on, and "Read 5" under "Called from code". -->
+
+Versions show when the pane opens. To read them, the mod runs `uv`, `bun` and `python3` with `--version`. It runs nothing of your project for this: not a program inside it or in the active virtual environment, and not a `python` or `bun` command that you set yourself. For Python it reads `pyvenv.cfg` or `.python-version`. A `○` marks a version that is not confirmed: the pane shows the exact interpreter once one holds your variables.
+
+<img alt="The Settings tab: three time limits with arrows and bars, the Bash steering choice and the Python and Bun commands." src="assets/screen-settings.png" width="840">
+
+<!-- Screenshot of the tab "4 Settings": timeout 120 s, maxTimeout 600 s and backgroundTimeout 3600 s, each with arrows and marked default; steer with deny, hint and off; python auto; the bun command. -->
+
+| Key                      | Action                                                                           |
+| ------------------------ | -------------------------------------------------------------------------------- |
+| `1` `2` `3` `4`, `←` `→` | Change the tab                                                                   |
+| `j` `k`, `tab`           | Go to the next or previous item                                                  |
+| `enter`                  | Open or press the item                                                           |
+| `s`                      | Stop the running call. In Settings: save                                         |
+| `x`                      | Stop the oldest job. Claude learns it with your next prompt, and no turn starts. |
+| `r`                      | Reset the idle interpreters (asks first)                                         |
+| `d`                      | Dismiss a problem                                                                |
+| `-` `+`, `z`             | In Settings: change the value of a row, revert                                   |
+| `v`                      | In Runtimes: check the versions again                                            |
+| `t`, `c`                 | In an open call: go to it in the transcript, copy its code                       |
+| `?`                      | Show all keys                                                                    |
+| `esc`                    | Back. In a list: close                                                           |
 
 In fullscreen, everything also works with the mouse. If the pane has no focus, click it or press `ctrl+x tab`. Code and output of past calls stay in memory only, so a reload of the mod drops them from the pane.
+
+### The command
+
+| Type                             | Does                                               |
+| -------------------------------- | -------------------------------------------------- |
+| `/codecell`                      | Opens the pane                                     |
+| `/codecell status`               | Says what runs                                     |
+| `/codecell runtimes`             | Lists the versions                                 |
+| `/codecell doctor`               | The same, with what to do about a missing one      |
+| `/codecell calls [n]`            | Lists the last calls                               |
+| `/codecell get [option]`         | Shows options                                      |
+| `/codecell set <option> <value>` | Changes an option, the same one that `/config` has |
+| `/codecell unset <option>`       | Puts the default back                              |
+| `/codecell stop [cell\|job1]`    | Stops the running call or a job                    |
+| `/codecell reset`                | Resets the idle interpreters (asks first)          |
+| `/codecell help`                 | Lists these                                        |
+
+Once you type a letter of a word, the prompt suggests the rest under Claude Code's own suggestions. Pick a row with `↓` and take it with `tab`.
+
+A change asks first when it would lose variables or end a run. A change of `python` or `bun` always asks, because it names a program that runs. It works only at the prompt of the session and in the pane in your terminal, not from Remote Control or the SDK. Under `claude -p` nobody can answer, so such a change is not saved.
 
 ## Libraries
 

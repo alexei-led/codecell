@@ -27,6 +27,11 @@ Before you decide, know this:
 - The first call starts the Python of the project (`.python-version`, `.venv`) or Bun with the `bunfig.toml` of the project. The dialog shows the code, not these files. So allow `Code` only in a folder that you trust. To use one fixed Python, set the `python` option to an absolute path. At the start of a conversation the mod looks Python and Bun up with `command -v`, for the tool's text. That runs neither of them, and no file of the project.
 - The interpreter gets the same environment variables as Bash, secrets included.
 
+## The pane and the command
+
+- Opening the pane runs `uv`, `bun` and `python3` with `--version`, with no prompt. It skips a program that is inside the project or the active virtual environment, and it does not run a `python` or `bun` command that you set.
+- `/codecell set` and the Settings tab write your options. They ask first when that loses variables, and always for `python` and `bun`, which name programs. Those two are taken only at the prompt of the session or in the pane in your terminal.
+
 ## Sandbox
 
 - The interpreter follows the `sandbox` setting of the folder. A project can change this setting in its `.claude/settings.json`.

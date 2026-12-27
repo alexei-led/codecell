@@ -7,12 +7,15 @@
 
 <!-- Picture: (1) the model calls Code. In Claude Code, the mod's tool.call hook calls Code again with $.agent.call; the permission check (rules, hooks, classifier or dialog) runs; the mod's tool.run hook sends the code to the interpreter. (2) exec, (3) tool call, (4) tool result, (5) done and output go as JSON lines between the mod and the interpreter process (uv Python, or TypeScript and JavaScript on Bun; variables stay; sandboxed when the sandbox setting is on). Each tool() or bash() call goes to a Claude Code tool (Bash, Read, Edit, MCP) with the same check. (6) the model gets the printed text. The Mermaid source is docs/assets/src/architecture.mmd. -->
 
-| Part                   | File                             | Job                                                                      |
-| ---------------------- | -------------------------------- | ------------------------------------------------------------------------ |
-| Mod                    | `hooks/register.tsx`, `code.ts`  | Adds the tool, takes each call through the check, starts the interpreter |
-| Bridge                 | `hooks/bridge.ts`                | Runs a tool call from the code with `$.agent.call`                       |
-| Python interpreter     | `kernel/python.py`               | Runs the code, captures output, watches the time limit                   |
-| TypeScript interpreter | `kernel/bun.ts`, `bun-worker.ts` | Same, on Bun, in a Worker                                                |
+| Part                   | File                                   | Job                                                                      |
+| ---------------------- | -------------------------------------- | ------------------------------------------------------------------------ |
+| Mod                    | `hooks/register.tsx`, `code.ts`        | Adds the tool, takes each call through the check, starts the interpreter |
+| Bridge                 | `hooks/bridge.ts`                      | Runs a tool call from the code with `$.agent.call`                       |
+| Pane                   | `hooks/pane.tsx`, `screens.tsx`        | The four tabs and their keys                                             |
+| Versions               | `hooks/versions.ts`, `kernel/probe.sh` | The versions in the pane, read without running the project               |
+| Command                | `hooks/command.ts`                     | `/codecell`, its words and their typeahead                               |
+| Python interpreter     | `kernel/python.py`                     | Runs the code, captures output, watches the time limit                   |
+| TypeScript interpreter | `kernel/bun.ts`, `bun-worker.ts`       | Same, on Bun, in a Worker                                                |
 
 The mod adds `Code` to the tool list, so its name has no `mcp__` prefix. The main conversation and each subagent have their own interpreter for each language.
 
@@ -57,3 +60,5 @@ An interpreter ends with the session, `/clear` or `/resume`, a reset, a changed 
 4. `python3`
 
 If the folder of the chosen Python has a `pyvenv.cfg`, the launcher activates that environment for child processes. The `python` option replaces all of this.
+
+The pane shows versions before any call, with no permission prompt, so `kernel/probe.sh` runs nothing of the project. It reads `pyvenv.cfg` of the virtual environment, else `.python-version`, else asks the `python3` on `PATH`. An interpreter that starts reports its own version and path, which the pane shows while it holds variables.
