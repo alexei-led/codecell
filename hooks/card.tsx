@@ -7,7 +7,7 @@ import {
   update,
 } from 'claude-code'
 import type { Call } from '../types'
-import { isLong, readCall, readView } from './live'
+import { type Change, isLong, readCall, readView, textOf } from './live'
 import { clock, ENDINGS, linesOf, plural, short, titleOf } from './text'
 
 // Whether the user opened or closed a card. Null: neither.
@@ -33,6 +33,20 @@ const OUTPUT_LINES = 12
 const OUTPUT_CHARS = 1200
 const amount = (chars: number) =>
   chars < 1000 ? String(chars) : `${Math.round(chars / 1000)}k`
+
+// Lines of diff in a folded card, and in an open one.
+const DIFF_LINES = 24
+const DIFF_LINES_OPEN = 300
+
+/** The changes that fit. A diff cut in the middle does not draw, so each is whole. */
+export function fitting(changes: Change[], isOpen: boolean) {
+  let room = isOpen ? DIFF_LINES_OPEN : DIFF_LINES
+
+  return changes.filter(({ lines }) => {
+    room -= lines
+    return room >= 0
+  })
+}
 
 const NAMED_FILES = 3
 
@@ -125,6 +139,10 @@ export async function drawCall($: EngineInterface, e: RenderInput<'ToolUse'>) {
   const more =
     cut > 0 ? plural(cut, 'more line') : shown.length < text.length ? 'more' : undefined
 
+  const changes = isRunning ? [] : (textOf(id)?.changes ?? [])
+  const drawn = fitting(changes, isOpen)
+  const undrawn = changes.length - drawn.length
+
   const toggle = (key: string, label: string) =>
     canClick ? (
       <Button
@@ -188,6 +206,18 @@ export async function drawCall($: EngineInterface, e: RenderInput<'ToolUse'>) {
       {isFailed && cut > 0 && toggle('output', `▸ ${plural(cut, 'line')} above`)}
       {printed.length > 0 && <Text>{shown}</Text>}
       {!isFailed && more && toggle('output', `▸ ${more}`)}
+      {drawn.map(({ file, diff }, n) => (
+        <Box flexDirection="column">
+          {file !== drawn[n - 1]?.file && <Text dimColor>{file}</Text>}
+          <Code source={diff} format="diff" path={file} wrap="truncate-end" />
+        </Box>
+      ))}
+      {undrawn > 0 &&
+        (isOpen ? (
+          <Text dimColor>{plural(undrawn, 'more change')}: see git diff</Text>
+        ) : (
+          toggle('changes', `▸ ${plural(undrawn, 'more change')}`)
+        ))}
       {warning && <Text color="warning">{warning}</Text>}
       {facts && <Text dimColor>{facts}</Text>}
     </Box>

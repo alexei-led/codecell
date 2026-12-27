@@ -19,9 +19,9 @@ const LEVELS: Record<string, Level> & { balanced: Level } = {
     steer: 'off',
   },
   balanced: {
-    when: 'Use this when code saves turns or context: to loop, parse, count or join, or to make many similar calls at once, so that you print much less than you read. Run plain commands, also a few chained with &&, in Bash; read files that you need to see whole with Read; change files with Edit. Do the whole step in one call and print only what you need.',
+    when: 'Use this when code saves turns or context: to loop, parse, count or join, to make many similar calls at once, or to make several edits and run their check in one go. Run plain commands, also a few chained with &&, in Bash; read files that you need to see whole with Read; make a single change with Edit. Do the whole step in one call and print only what you need.',
     steering: {
-      prompt: `Use the ${TOOL} tool when a step needs a loop, parsing, counting, joining or many similar calls, or would print far more than you need: do it in one call and print only the answer. Use Bash for plain commands, Read for files you need to see, and Edit for changes.`,
+      prompt: `Use the ${TOOL} tool when a step needs a loop, parsing, counting, joining or many similar calls, would print far more than you need, or is several edits and their check: do it in one call and print only the answer. Use Bash for plain commands, Read for files you need to see, and Edit for a single change.`,
       note: `Plain commands belong here. For a step that loops, parses, counts or joins, use ${TOOL}, if you have that tool.`,
     },
     steer: 'hint',

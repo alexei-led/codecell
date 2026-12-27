@@ -72,7 +72,7 @@ How to open a card:
 | Fullscreen (`"tui": "fullscreen"`) | opens and folds that card                    | opens all cards, if `verbose` is off                     |
 | Other                              | not possible: the terminal reports no clicks | opens all cards. With `verbose` on, they are always open |
 
-"Edited" names the files that the code changed with `tool("Edit")` and `tool("Write")`. A card shows no diff, and it does not name files that plain code wrote, as with `open()`: use `git diff` for those. A yellow line tells you when commands of the code asked to run outside the sandbox.
+A card draws the diff of what the code changed with `tool("Edit")` and `tool("Write")`, up to 24 lines; open the card for more. "Edited" names the files. The diffs of the last 20 calls stay, until a reload. A card does not show what plain code wrote, as with `open()`: use `git diff` for that. A yellow line tells you when commands of the code asked to run outside the sandbox.
 
 "Stayed in the code" counts what tool calls returned to the code. It is the most that the tool can have saved, not a measured saving.
 

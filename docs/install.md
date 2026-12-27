@@ -77,12 +77,12 @@ The command of the `python` and `bun` options is split at spaces and runs withou
 
 ### `use`
 
-| Value      | Claude is told to use `Code`                                                                                                           | Suits                                               |
-| ---------- | -------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
-| `low`      | only for what Bash and the other tools do badly: to compute over data, or to keep it in variables                                      | work where you review each command, small models    |
-| `balanced` | for loops, parsing, counts, joins, many similar calls and long output. Bash for plain commands, Read for whole files, Edit for changes | most work                                           |
-| `high`     | for each step of more than one plain command                                                                                           | data work, research, many tool calls                |
-| `max`      | for all commands, reads and searches                                                                                                   | long analysis. More of the work is inside the cards |
+| Value      | Claude is told to use `Code`                                                                                                                                                    | Suits                                               |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| `low`      | only for what Bash and the other tools do badly: to compute over data, or to keep it in variables                                                                               | work where you review each command, small models    |
+| `balanced` | for loops, parsing, counts, joins, many similar calls, several edits with their check, and long output. Bash for plain commands, Read for whole files, Edit for a single change | most work                                           |
+| `high`     | for each step of more than one plain command                                                                                                                                    | data work, research, many tool calls                |
+| `max`      | for all commands, reads and searches                                                                                                                                            | long analysis. More of the work is inside the cards |
 
 The level sets the description of `Code`. Except for `low`, it also sets a section of the system prompt and a note on the Bash description. In our test, all levels gave correct results at about the same cost. What changed was the tools that Claude chose.
 

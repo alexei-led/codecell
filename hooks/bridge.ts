@@ -15,6 +15,15 @@ function brief(tool: string, input: Record<string, unknown>) {
 export type ToolReply =
   { text?: string; data?: unknown; saved?: string } | { error: string }
 
+/** A part of a diff, as Edit and Write return it. Each line starts with ` `, `+` or `-`. */
+export type Hunk = {
+  oldStart: number
+  oldLines: number
+  newStart: number
+  newLines: number
+  lines: string[]
+}
+
 /** What a cell's own tool calls came to. The names stay in memory. */
 export type Tally = {
   calls: Record<string, number>
@@ -26,8 +35,8 @@ export type Tally = {
   waitedMs: number
   last?: string
   refused?: string
-  /** Paths of the files that Edit and Write changed. */
-  edited: Set<string>
+  /** What Edit and Write changed, by path. A new file has no hunks. */
+  edited: Map<string, Hunk[]>
   /** Commands that asked to run outside the sandbox. */
   unsandboxed: number
 }
@@ -39,7 +48,7 @@ export const emptyTally = (): Tally => ({
   pending: 0,
   since: 0,
   waitedMs: 0,
-  edited: new Set(),
+  edited: new Map(),
   unsandboxed: 0,
 })
 
@@ -102,7 +111,12 @@ export async function runTool(
   tally.calls[tool] = (tally.calls[tool] ?? 0) + 1
   if (tool === 'Bash' && input.dangerouslyDisableSandbox === true) tally.unsandboxed++
   if (ran.isError) return { error: ran.text ?? 'the tool failed' }
-  if (tool === 'Edit' || tool === 'Write') tally.edited.add(String(input.file_path))
+  if (tool === 'Edit' || tool === 'Write') {
+    const path = String(input.file_path)
+    const { structuredPatch = [] } = (ran.result ?? {}) as { structuredPatch?: Hunk[] }
+
+    tally.edited.set(path, [...(tally.edited.get(path) ?? []), ...structuredPatch])
+  }
 
   // Set when the text is only the start of a long output: the kernel reads the rest
   // from the file. Claude Code's published types do not have these two fields, so

@@ -1,5 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
-import { foldOf } from '../hooks/card'
+import { fitting, foldOf } from '../hooks/card'
 import { activityOf } from '../hooks/live'
 import { titleOf } from '../hooks/text'
 import type { View } from '../types'
@@ -146,9 +146,28 @@ for (const [by, refusal, isCut] of [
     await band.unmount()
   })
 
+const structuredPatch = [
+  {
+    oldStart: 1,
+    oldLines: 1,
+    newStart: 1,
+    newLines: 1,
+    // A drawing with a control character is refused whole.
+    lines: ['-old line', '+new line\u001b[2K'],
+  },
+]
+
+test('a card draws whole changes only, as many as fit', () => {
+  const change = (lines: number) => ({ file: 'a.ts', diff: '', lines })
+  const changes = [change(20), change(10), change(290)]
+
+  expect(fitting(changes, false)).toEqual([changes[0]!])
+  expect(fitting(changes, true)).toEqual(changes.slice(0, 2))
+})
+
 // The folded code hides both from the user.
 for (const [tool, input, line] of [
-  ['Edit', { file_path: '/project/app/a.ts' }, /edited a\.ts/],
+  ['Edit', { file_path: '/project/app/a.ts' }, /\+new line.*edited a\.ts/],
   [
     'Bash',
     { command: 'gh pr list', dangerouslyDisableSandbox: true },
@@ -160,7 +179,7 @@ for (const [tool, input, line] of [
     on('agent.call', async (_, e) =>
       e.tool === 'Code'
         ? { value: await $.tool.run({ tool: 'Code', tool_use_id: 't1', code: 'x' }) }
-        : { value: { result: {}, text: 'done' } },
+        : { value: { result: { structuredPatch }, text: 'done' } },
     )
     mock.session(on)
     await $.tool.call({ tool: 'Code', tool_use_id: 't1', code: 'x' })

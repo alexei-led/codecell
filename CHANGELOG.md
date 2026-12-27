@@ -2,11 +2,11 @@
 
 ## Unreleased
 
-- New option `use`: how much Claude is told to use `Code`, with the levels `low`, `balanced`, `high` and `max`. The default is `balanced`: `Code` for loops, parsing, counts, joins, many similar calls and long output, Bash for plain commands, Read and Edit for files. For the text of 0.5.2, set `use` to `high`.
+- New option `use`: how much Claude is told to use `Code`, with the levels `low`, `balanced`, `high` and `max`. The default is `balanced`: `Code` for loops, parsing, counts, joins, many similar calls, several edits with their check, and long output; Bash for plain commands, Read for files, Edit for a single change. For the text of 0.5.2, set `use` to `high`.
 - `steer` has a new default, `auto`, which follows `use`. By default Bash no longer refuses inline Python and JavaScript; it hints when a command starts with it. `deny`, `hint` and `off` work as before for inline code. `off` no longer removes the text about `Code` from the system prompt: set `use` to `low` for that.
 - Bash loops and long pipelines get no hint any more.
-- The tool's text asks for each shell command to go through `bash()`, not only git and gh, and for file changes with Edit or Write.
-- A card names the files that its code changed with Edit and Write, and says when commands asked to run outside the sandbox.
+- The tool's text asks for each shell command to go through `bash()`, not only git and gh, and for file changes with Edit or Write, also from code.
+- A card draws the diff of what its code changed with Edit and Write, names the files, and says when commands asked to run outside the sandbox.
 
 ## 0.5.2 (2026-12-27)
 
