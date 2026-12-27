@@ -1,21 +1,21 @@
-# code-tool and Code Mode
+# codecell and Code Mode
 
 [Code Mode](https://code.claude.com/docs/en/code-mode) is a built-in, experimental Claude Code feature: Claude writes JavaScript that calls the tools. Checked on December 27, 2026 with Claude Code 2.1.358.
 
-**We did not run Code Mode.** Its cells come from its documentation and the changelog. The code-tool cells come from its source.
+**We did not run Code Mode.** Its cells come from its documentation and the changelog. The codecell cells come from its source.
 
 ## Which one
 
-| Use Code Mode when | Use code-tool when |
+| Use Code Mode when | Use codecell when |
 | --- | --- |
 | It starts for you and JavaScript is enough | You want Python, or your project's packages |
 | You want no install and support from Anthropic | You want the sandbox around the script itself |
 | Auto mode speed matters: one review for each script | You want a check for each tool call in auto mode |
-| You need Windows, long background work (2 h) or code in subagents | Code Mode is not available to you (gateway, API key helper, older model). code-tool on such setups is not tested, except one non-Claude model through a local proxy |
+| You need Windows, long background work (2 h) or code in subagents | Code Mode is not available to you (gateway, API key helper, older model). codecell on such setups is not tested, except one non-Claude model through a local proxy |
 
 ## Comparison
 
-| | Code Mode | code-tool |
+| | Code Mode | codecell |
 | --- | --- | --- |
 | Enable | `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1`, then confirm once. A project's settings cannot set it | Load a local folder. Needs uv or `python3`, Bun for TypeScript |
 | Status | "experimental and off by default. It may change or be removed in any release" | Experimental mod, tested on macOS only |
@@ -32,7 +32,7 @@
 | Providers | Claude subscription, Console, Bedrock, Vertex, Foundry. Not through a gateway | Tested with one non-Claude model through a local proxy |
 | Surfaces | Interactive terminal session | Ran in the terminal and `claude -p` |
 | Subagents | Yes, add `REPL` to the `tools` list | Foreground only |
-| What you see | Tool calls and diffs. Code under `Ctrl+O` | Code, output, a facts line, `/code-tool` pane |
+| What you see | Tool calls and diffs. Code under `Ctrl+O` | Code, output, a facts line, `/codecell` pane |
 
 Sources: [Code Mode](https://code.claude.com/docs/en/code-mode), [changelog](https://code.claude.com/docs/en/changelog), [mods overview](https://code.claude.com/docs/en/plugins/mods/overview#where-mods-run).
 

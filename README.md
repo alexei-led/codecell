@@ -1,7 +1,7 @@
-# code-tool
+# codecell
 
-[![CI](https://github.com/alexei-led/code-tool/actions/workflows/ci.yml/badge.svg)](https://github.com/alexei-led/code-tool/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/alexei-led/code-tool)](https://github.com/alexei-led/code-tool/releases/latest)
+[![CI](https://github.com/alexei-led/codecell/actions/workflows/ci.yml/badge.svg)](https://github.com/alexei-led/codecell/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/alexei-led/codecell)](https://github.com/alexei-led/codecell/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![Claude Code 2.1.358 or later](https://img.shields.io/badge/Claude_Code-%E2%89%A5_2.1.358-d97757)](docs/install.md)
 
@@ -35,7 +35,7 @@ In our small test, `Code` showed no saving in total tokens, cost, time or accura
 
 ## Compared with Code Mode
 
-| | Code Mode (experimental, built in) | code-tool (this mod) |
+| | Code Mode (experimental, built in) | codecell (this mod) |
 | --- | --- | --- |
 | Setup | An environment variable | A plugin, plus Python and Bun |
 | Languages | JavaScript | Python, TypeScript, JavaScript |
@@ -53,11 +53,11 @@ Code Mode cells come from its documentation. We did not run it. [Full comparison
 You need Claude Code 2.1.358 or later, [uv](https://docs.astral.sh/uv/) (or `python3`) and, for TypeScript, [Bun](https://bun.sh).
 
 ```sh
-claude plugin marketplace add alexei-led/code-tool
-claude plugin install code-tool@alexei-led-code-tool
+claude plugin marketplace add alexei-led/codecell
+claude plugin install codecell@alexei-led-codecell
 ```
 
-Start a new session and type `/code-tool`: a pane opens.
+Start a new session and type `/codecell`: a pane opens.
 
 > [!WARNING]
 > Without a [sandbox](docs/permissions.md), permission rules do not see what plain code does: a `Read` deny rule does not stop `open()`.

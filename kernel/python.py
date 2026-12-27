@@ -1,4 +1,4 @@
-"""Persistent Python kernel for the code-tool mod.
+"""Persistent Python kernel for the codecell mod.
 
 Speaks JSON lines on the original stdin and stdout. Cells run in the main thread and
 share one namespace; whatever they or their child processes print is captured at the
@@ -11,7 +11,7 @@ kernel -> mod  {"type": "ready", "output"}; "output" is a job's file, to follow 
                {"type": "done", "id", "output", "ok", "size", "stopped"}; "size" before
                cutting, "stopped" is "timeout" or "interrupted"
 
-A kernel started with CODE_TOOL_JOB=1 runs one cell, a background job.
+A kernel started with CODECELL_JOB=1 runs one cell, a background job.
 """
 
 import ast
@@ -47,7 +47,7 @@ def _send(message):
 
 # ---- output capture ----
 
-_is_job = os.environ.pop("CODE_TOOL_JOB", None) is not None
+_is_job = os.environ.pop("CODECELL_JOB", None) is not None
 # Open for the life of the process, so no `with`. start.sh deletes the folder it is in.
 _capture = tempfile.NamedTemporaryFile(buffering=0, prefix="output-", delete=False)  # noqa: SIM115
 

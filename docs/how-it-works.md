@@ -40,7 +40,7 @@ After Esc, a time limit or a reset from the pane, the next result tells Claude t
 
 | What | Where it goes | When it is deleted |
 | --- | --- | --- |
-| Temporary files of the code (`tempfile`, `os.tmpdir()`) and captured output | `code-tool.<pid>.<random>` in the temp folder, one for each interpreter | When the interpreter ends. After a crash of the machine: at the next start |
+| Temporary files of the code (`tempfile`, `os.tmpdir()`) and captured output | `codecell.<pid>.<random>` in the temp folder, one for each interpreter | When the interpreter ends. After a crash of the machine: at the next start |
 | Programs that the code left running | the process group of the interpreter | Stopped when the interpreter ends |
 | Python bytecode of your modules | not written, so no `__pycache__` in the project | |
 | Usage records | `usage.jsonl` in the plugin's data folder | At 10 MB the older half goes |

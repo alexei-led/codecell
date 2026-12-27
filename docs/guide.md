@@ -49,7 +49,7 @@ Libraries that start processes (plumbum, sh, execa, dax, zx, `Bun.$`) bypass the
 Set `background: true`. The call returns at once. A message brings the output when the job ends.
 
 - A job has a new interpreter. It has no variables from your session.
-- Esc does not stop it. The time limit, `/code-tool` and `stop()` do.
+- Esc does not stop it. The time limit, `/codecell` and `stop()` do.
 - It ends with the session or a reload of the mod, and so do the programs that it started.
 - Only the main conversation can start one.
 
@@ -69,11 +69,11 @@ A line with ⚠ means a problem: a call was refused, crashed or reached its time
 
 <img alt="A refused bash('rm build/old.log') raises ToolError. The dim line and the status line both say refused: Bash rm." src="assets/screen-refused.png" width="840">
 
-<!-- Screenshot: Python code calls bash('rm build/old.log') in a try block. The output is "ToolError Bash: Permission to use Bash with command rm build/old.log has been denied." The dim line reads "py, 0.0 s, 1 call, refused: Bash rm". The status line reads "code-tool: refused: Bash rm". -->
+<!-- Screenshot: Python code calls bash('rm build/old.log') in a try block. The output is "ToolError Bash: Permission to use Bash with command rm build/old.log has been denied." The dim line reads "py, 0.0 s, 1 call, refused: Bash rm". The status line reads "codecell: refused: Bash rm". -->
 
-`/code-tool` opens a pane, also while Claude works:
+`/codecell` opens a pane, also while Claude works:
 
-<img alt="The /code-tool pane lists the running call and a background job with stop buttons, session counts, last calls and settings." src="assets/screen-pane.png" width="840">
+<img alt="The /codecell pane lists the running call and a background job with stop buttons, session counts, last calls and settings." src="assets/screen-pane.png" width="840">
 
 <!-- Screenshot of the pane, four sections. "now": a Python call running 00:08 with 2 calls and a stop button; job1 running 00:16 with buttons "1 stop" and "copy output path" and the first line of its code. "this session": Code 1, Bash 0, Code share 100%, 13k chars stayed in the code, 0 s waiting for checks. "last calls": one successful call. "setup": sandbox on, steering deny, limits 120 s, asked 600 s, background 3600 s. -->
 
@@ -108,11 +108,11 @@ The mod installs nothing. A script can import what its environment has.
 2. Without a project environment, make one for Python and point the `python` option to it:
 
    ```sh
-   uv venv ~/.venvs/code-tool
-   uv pip install --python ~/.venvs/code-tool pyyaml beautifulsoup4
+   uv venv ~/.venvs/codecell
+   uv pip install --python ~/.venvs/codecell pyyaml beautifulsoup4
    ```
 
-   Set `python` to the absolute path of `.venvs/code-tool/bin/python` in your home folder.
+   Set `python` to the absolute path of `.venvs/codecell/bin/python` in your home folder.
 
 A set `python` option replaces the environment of the project in every session. Libraries for TypeScript must come from the `node_modules` of the project.
 

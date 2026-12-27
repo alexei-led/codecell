@@ -37,5 +37,5 @@ Replace the examples with your own modules. Keep the list short: list helpers th
 For one session, without a file:
 
 ```sh
-claude --plugin-dir <path-to>/code-tool --append-system-prompt "For a step with loops, parsing or several dependent commands, use the Code tool and print only the answer. Run commands with bash() so that permission rules apply. Project helpers: from tools.db import q (read-only SQL query)."
+claude --plugin-dir <path-to>/codecell --append-system-prompt "For a step with loops, parsing or several dependent commands, use the Code tool and print only the answer. Run commands with bash() so that permission rules apply. Project helpers: from tools.db import q (read-only SQL query)."
 ```

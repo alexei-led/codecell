@@ -35,7 +35,7 @@ import pyte
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "docs" / "assets"
-WORK = Path(tempfile.gettempdir()) / "code-tool-screenshots"
+WORK = Path(tempfile.gettempdir()) / "codecell-screenshots"
 COLS, ROWS = 96, 60
 
 # ---- the session ----
@@ -184,7 +184,7 @@ def capture():
         )
         s.wait(r"running 00:0[5-9]")
         s.snapshot("running")
-        s.type("/code-tool")
+        s.type("/codecell")
         s.wait(r"this session")
         s.snapshot("pane")
         os.write(s.fd, b"1")  # stop the background run
@@ -300,7 +300,7 @@ MODE_LINE = re.compile(r"INSERT|mode on|for agents|for shortcuts")
 SHOTS = {
     "call": (r"^❯ In one Code call", r"^─{10}", "Claude Code — one Code call"),
     "running": (r"^❯ In one Code call", None, "Claude Code — a call that runs"),
-    "pane": (r"^╭─", None, "Claude Code — /code-tool"),
+    "pane": (r"^╭─", None, "Claude Code — /codecell"),
     "refused": (r"^❯ In one Code call", None, "Claude Code — a refused inner call"),
 }
 

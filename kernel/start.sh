@@ -1,19 +1,19 @@
 #!/bin/sh
 # Runs an interpreter and cleans up after it: sh start.sh <command...>
-# Its temporary files go to a folder of its own, code-tool.<pid>.<random>, deleted at
+# Its temporary files go to a folder of its own, codecell.<pid>.<random>, deleted at
 # the end. Programs that the code left running are stopped.
 temp=${TMPDIR:-/tmp}
 
 # What an earlier crash left. Only "No such process" proves that nobody uses it: in a
 # sandbox, kill also fails for live processes.
-for left in "$temp"/code-tool.*.*; do
-  owner=${left##*/code-tool.}
+for left in "$temp"/codecell.*.*; do
+  owner=${left##*/codecell.}
   owner=${owner%%.*}
   case $owner in '' | *[!0-9]*) continue ;; esac
   case $(LC_ALL=C kill -0 "$owner" 2>&1) in *"No such process"*) rm -rf "$left" ;; esac
 done
 
-TMPDIR=$(mktemp -d "$temp/code-tool.$$.XXXXXX") || exit 1
+TMPDIR=$(mktemp -d "$temp/codecell.$$.XXXXXX") || exit 1
 export TMPDIR
 
 # A process group of its own, so that all of it can be stopped.

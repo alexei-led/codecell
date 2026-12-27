@@ -1,14 +1,14 @@
 {
-  "name": "code-tool",
-  "displayName": "Code Tool",
+  "name": "codecell",
+  "displayName": "codecell",
   "version": "0.5.0",
   "description": "Adds a Code tool: Python and TypeScript with persistent state that can call Claude Code's other tools",
   "author": {
     "name": "Alexei Ledenev",
     "url": "https://github.com/alexei-led"
   },
-  "homepage": "https://github.com/alexei-led/code-tool#readme",
-  "repository": "https://github.com/alexei-led/code-tool",
+  "homepage": "https://github.com/alexei-led/codecell#readme",
+  "repository": "https://github.com/alexei-led/codecell",
   "license": "MIT",
   "keywords": ["mods", "python", "typescript", "repl", "code-execution"],
   "engines": {

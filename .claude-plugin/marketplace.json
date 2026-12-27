@@ -1,5 +1,5 @@
 {
-  "name": "alexei-led-code-tool",
+  "name": "alexei-led-codecell",
   "owner": {
     "name": "Alexei Ledenev",
     "url": "https://github.com/alexei-led"
@@ -7,10 +7,10 @@
   "description": "A Code tool for Claude Code: persistent Python and TypeScript",
   "plugins": [
     {
-      "name": "code-tool",
+      "name": "codecell",
       "source": {
         "source": "github",
-        "repo": "alexei-led/code-tool",
+        "repo": "alexei-led/codecell",
         "ref": "stable"
       },
       "description": "Persistent Python and TypeScript that can call Claude Code's other tools",

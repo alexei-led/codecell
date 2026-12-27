@@ -70,7 +70,7 @@ class Cell:
 
 class Kernel:
     def __init__(self, language, cwd, job=False, temp=None):
-        env = ["env", *(["CODE_TOOL_JOB=1"] if job else []), *([f"TMPDIR={temp}"] if temp else [])]
+        env = ["env", *(["CODECELL_JOB=1"] if job else []), *([f"TMPDIR={temp}"] if temp else [])]
         self.process = subprocess.Popen(
             [*env, *ARGV[language]], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, cwd=cwd
         )
@@ -370,7 +370,7 @@ def test_an_interpreter_leaves_no_files_and_no_programs(project, tmp_path, langu
 def test_a_start_removes_what_a_crash_left_and_nothing_else(project, tmp_path):
     dead = subprocess.Popen(["true"])
     dead.wait()
-    left, used, foreign = (tmp_path / f"code-tool.{name}.x" for name in (dead.pid, os.getpid(), "notes"))
+    left, used, foreign = (tmp_path / f"codecell.{name}.x" for name in (dead.pid, os.getpid(), "notes"))
     for folder in (left, used, foreign):
         folder.mkdir()
     Kernel("py", project, temp=tmp_path).close()

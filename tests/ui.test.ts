@@ -4,9 +4,9 @@ import type { View } from '../types'
 import { fakeKernel, runCell, sleep } from './fake-kernel'
 
 const PANE = {
-  plugin: 'code-tool',
+  plugin: 'codecell',
   component: 'Pane',
-  requestId: 'code-tool',
+  requestId: 'codecell',
   surface: 'terminal',
   props: {
     title: 'Code',

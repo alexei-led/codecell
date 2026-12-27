@@ -1,5 +1,5 @@
 /**
- * Persistent TypeScript and JavaScript kernel for the code-tool mod, on Bun.
+ * Persistent TypeScript and JavaScript kernel for the codecell mod, on Bun.
  *
  * Speaks the protocol described in python.py, on the descriptors bun.sh sets up.
  * Cells run in a Worker, so one that never yields can still be stopped; its
@@ -17,12 +17,12 @@ import { createInterface } from 'node:readline'
 
 const OUTPUT_LIMIT = 30_000 // bytes returned to the model per cell
 
-const outputPath = process.env.CODE_TOOL_OUTPUT!
-const isJob = Boolean(process.env.CODE_TOOL_JOB)
+const outputPath = process.env.CODECELL_OUTPUT!
+const isJob = Boolean(process.env.CODECELL_JOB)
 const captured = openSync(outputPath, 'r+')
 
-delete process.env.CODE_TOOL_OUTPUT
-delete process.env.CODE_TOOL_JOB
+delete process.env.CODECELL_OUTPUT
+delete process.env.CODECELL_JOB
 
 type Stopped = 'timeout' | 'interrupted'
 type Cell = { id: number; timeout: number; used: number }

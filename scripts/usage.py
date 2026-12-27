@@ -16,11 +16,11 @@ DATA = Path.home() / ".claude/plugins/data"
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 parser.add_argument("--days", type=float, default=7)
 parser.add_argument("--by", choices=["model", "language", "session"], help="split the table further")
-parser.add_argument("--file", type=Path, action="append", help="default: every code-tool data folder")
+parser.add_argument("--file", type=Path, action="append", help="default: every codecell data folder")
 args = parser.parse_args()
 
 since = (datetime.now(timezone.utc) - timedelta(days=args.days)).isoformat()
-files = args.file or sorted(DATA.glob("code-tool*/usage.jsonl"))
+files = args.file or sorted(DATA.glob("codecell*/usage.jsonl"))
 calls = [json.loads(line) for file in files for line in file.read_text().splitlines()]
 calls = [call for call in calls if call["at"] >= since]
 if not calls:

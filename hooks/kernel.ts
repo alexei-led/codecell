@@ -93,7 +93,7 @@ export async function openKernel(
         ? ['sh', `${folder}/bun.sh`, ...command, `${folder}/bun.ts`]
         : [...python, `${folder}/python.py`]),
     ],
-    ...(isJob ? { env: { CODE_TOOL_JOB: '1' } } : {}),
+    ...(isJob ? { env: { CODECELL_JOB: '1' } } : {}),
     ...(isSandboxed ? { sandbox: true as const } : {}),
   })
   const kernel: Kernel = {

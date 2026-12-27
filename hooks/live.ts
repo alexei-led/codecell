@@ -20,11 +20,11 @@ const emptyView: View = {
   recent: [],
 }
 
-const view = atom({ plugin: 'code-tool', key: 'view' } as const, emptyView, {
+const view = atom({ plugin: 'codecell', key: 'view' } as const, emptyView, {
   shape: 'view-1',
 })
 const calls = atom(
-  { plugin: 'code-tool', key: 'calls' } as const,
+  { plugin: 'codecell', key: 'calls' } as const,
   {},
   {
     shape: 'calls-1',

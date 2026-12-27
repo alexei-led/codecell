@@ -146,7 +146,7 @@ export const register: Register = (on, options) => {
   const noStart = (language: Language, why: string) => {
     broken.add(language)
     return {
-      deny: `${language} did not start: ${why}. Use the other language or Bash for this session. The user can change the ${language === 'ts' ? 'Bun' : 'Python'} command in the code-tool options.`,
+      deny: `${language} did not start: ${why}. Use the other language or Bash for this session. The user can change the ${language === 'ts' ? 'Bun' : 'Python'} command in the codecell options.`,
     }
   }
 
@@ -348,7 +348,7 @@ export const register: Register = (on, options) => {
 
   on('session.start', async ($, e, next) => {
     await $.command.register({
-      name: 'code-tool',
+      name: 'codecell',
       description: "Show running code, background jobs and this session's numbers",
       // Stopping a cell is worth most while it runs.
       immediate: true,
@@ -359,7 +359,7 @@ export const register: Register = (on, options) => {
     return next(e)
   })
 
-  on('command.run', { command: 'code-tool' }, async $ => {
+  on('command.run', { command: 'codecell' }, async $ => {
     const { isPlaced } = await openPane($)
 
     return { text: isPlaced ? 'Code pane opened.' : 'The Code pane has no room here.' }
@@ -467,7 +467,7 @@ export const register: Register = (on, options) => {
     return {
       sections: [
         ...sections,
-        { id: 'code-tool:prefer-code', text: PROMPT, scope: 'session' },
+        { id: 'codecell:prefer-code', text: PROMPT, scope: 'session' },
       ],
     }
   })

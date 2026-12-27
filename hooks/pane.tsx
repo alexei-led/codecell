@@ -5,7 +5,7 @@ import { clock, publish, readView, short } from './live'
 import { resetMain, stopMain } from './pool'
 import { amount, factsOf, plural } from './rows'
 
-export const PANE = 'code-tool'
+export const PANE = 'codecell'
 
 export function openPane($: EngineInterface) {
   return $.ui.open({

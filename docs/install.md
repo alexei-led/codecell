@@ -16,8 +16,8 @@ To work on the mod, see [Development](development.md).
 ## Install from the marketplace
 
 ```sh
-claude plugin marketplace add alexei-led/code-tool
-claude plugin install code-tool@alexei-led-code-tool
+claude plugin marketplace add alexei-led/codecell
+claude plugin install codecell@alexei-led-codecell
 ```
 
 This installs the latest release. Claude Code does not update plugins of other marketplaces by itself: turn it on in `/plugin`, tab Marketplaces.
@@ -27,13 +27,13 @@ This installs the latest release. Claude Code does not update plugins of other m
 For one session:
 
 ```sh
-claude --plugin-dir <path-to>/code-tool
+claude --plugin-dir <path-to>/codecell
 ```
 
 For every session, add the folder to the `env` block of `~/.claude/settings.json`:
 
 ```json
-{ "env": { "CLAUDE_CODE_PLUGIN_DIRS": "/absolute/path/to/code-tool" } }
+{ "env": { "CLAUDE_CODE_PLUGIN_DIRS": "/absolute/path/to/codecell" } }
 ```
 
 The path must be absolute or start with `~`. Separate several folders with `:`. Claude Code does not read this variable from the settings of a project. See [environment variables](https://code.claude.com/docs/en/env-vars).
@@ -41,15 +41,15 @@ The path must be absolute or start with `~`. Separate several folders with `:`. 
 ## Make sure that it works
 
 1. Start a session with the mod.
-2. Type `/code-tool`. A pane opens. Close it with `esc`.
+2. Type `/codecell`. A pane opens. Close it with `esc`.
 3. Ask: `Use the Code tool to print sys.version.` The result shows the Python version and a dim line with the run time.
 
 ## Update and uninstall
 
 | Task | Do this |
 | --- | --- |
-| Update | `claude plugin update code-tool@alexei-led-code-tool`. For a local copy, change the files: an interactive session reloads the mod, and variables are lost. |
-| Uninstall | `claude plugin uninstall code-tool@alexei-led-code-tool`. For a local copy, remove `--plugin-dir` or `CLAUDE_CODE_PLUGIN_DIRS`, delete `~/.claude/plugins/data/code-tool-inline` (usage records) and the `pluginConfigs` entry, if you made one. |
+| Update | `claude plugin update codecell@alexei-led-codecell`. For a local copy, change the files: an interactive session reloads the mod, and variables are lost. |
+| Uninstall | `claude plugin uninstall codecell@alexei-led-codecell`. For a local copy, remove `--plugin-dir` or `CLAUDE_CODE_PLUGIN_DIRS`, delete `~/.claude/plugins/data/codecell-inline` (usage records) and the `pluginConfigs` entry, if you made one. |
 
 ## Configure
 
@@ -67,7 +67,7 @@ Open `/config`. The rows of the mod are the options below. A change reloads the 
 You can also give options at start, for one session:
 
 ```sh
-claude --plugin-dir <path-to>/code-tool --settings '{"pluginConfigs":{"code-tool":{"options":{"timeout":300}}}}'
+claude --plugin-dir <path-to>/codecell --settings '{"pluginConfigs":{"codecell":{"options":{"timeout":300}}}}'
 ```
 
 A project cannot set these options. Its `.claude/settings.json` and `settings.local.json` are ignored for them, also in a trusted folder. Only your user settings, `/config` and `--settings` count.

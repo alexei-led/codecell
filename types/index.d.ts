@@ -45,7 +45,7 @@ export type Call = {
 
 declare module 'claude-code' {
   interface PluginState {
-    'code-tool': {
+    codecell: {
       view: Shaped<View>
       /** Finished calls by tool_use_id, for the line under each result. */
       calls: Shaped<Record<string, Call>>
