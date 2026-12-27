@@ -32,7 +32,7 @@
 | Providers | Claude subscription, Console, Bedrock, Vertex, Foundry. Not through a gateway | Tested with one non-Claude model through a local proxy |
 | Surfaces | Interactive terminal session | Ran in the terminal and `claude -p` |
 | Subagents | Yes, add `REPL` to the `tools` list | Foreground only |
-| What you see | Tool calls and diffs. Code under `Ctrl+O` | Code, output, a facts line, `/codecell` pane |
+| What you see | Tool calls and diffs. Code under `Ctrl+O` | A card with title, output and facts. Code after a click |
 
 Sources: [Code Mode](https://code.claude.com/docs/en/code-mode), [changelog](https://code.claude.com/docs/en/changelog), [mods overview](https://code.claude.com/docs/en/plugins/mods/overview#where-mods-run).
 

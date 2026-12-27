@@ -55,36 +55,61 @@ Set `background: true`. The call returns at once. A message brings the output wh
 
 ## What you see
 
-Under each result, one dim line: `py · 0.8 s · 2 calls · 38k chars stayed in the code`. "Stayed in the code" counts what tool calls returned to the code. It is the most that the tool can have saved, not a measured saving.
+Each call is a card. The title says what the code does, in the words of Claude.
 
-A call that runs more than 3 seconds shows its time and its latest tool call:
+| State | The card shows |
+| --- | --- |
+| Running | the first 8 lines of code, and after 3 seconds the time and the latest tool call |
+| Done | the output and one dim line: `0.8 s · 2 calls · 38k chars stayed in the code` |
+| Failed | a red frame, the code around the failing line and the end of the output |
 
-<img alt="A running Code call shows 00:06, 2 calls, Bash wc. A line by the prompt shows the call and one background job." src="assets/screen-running.png" width="840">
+How to open a card:
 
-<!-- Screenshot: a Python Code call that runs bash('wc -l ...') and time.sleep(4) for each file in logs/. Under the code: "running 00:06, 2 calls, Bash wc". The line by the prompt reads "code: py 00:06, 1 job 00:14". -->
+| Layout | Click `▸` | `Ctrl+O` |
+| --- | --- | --- |
+| Fullscreen (`"tui": "fullscreen"`) | opens and folds that card | opens all cards, if `verbose` is off |
+| Other | not possible: the terminal reports no clicks | opens all cards. With `verbose` on, they are always open |
 
-While a long call or a background job runs, a line by the prompt shows it: `code: py 00:42 · 1 job 02:10`. When all is normal and nothing runs, there is no line.
+"Stayed in the code" counts what tool calls returned to the code. It is the most that the tool can have saved, not a measured saving.
 
-A line with ⚠ means a problem: a call was refused, crashed or reached its time limit. It goes with your next prompt:
+<img alt="A running card shows 8 lines of code and: running 00:06, 2 calls, Bash wc. The row by the prompt shows the call, one background job and a Code button." src="assets/screen-running.png" width="840">
 
-<img alt="A refused bash('rm build/old.log') raises ToolError. The dim line and the status line both say refused: Bash rm." src="assets/screen-refused.png" width="840">
+<!-- Screenshot: a card with a title and a Python call that runs bash('wc -l ...') and time.sleep(4) for each file in logs/. Under the code: "running 00:06, 2 calls, Bash wc". The row by the prompt reads "py 00:06, 2 calls, 1 job 00:14" with the button "Code". -->
 
-<!-- Screenshot: Python code calls bash('rm build/old.log') in a try block. The output is "ToolError Bash: Permission to use Bash with command rm build/old.log has been denied." The dim line reads "py, 0.0 s, 1 call, refused: Bash rm". The status line reads "codecell: refused: Bash rm". -->
+### The row by the prompt
 
-`/codecell` opens a pane, also while Claude works:
+The row appears for a long call, a background job or a problem, and only then. A problem is a call that was refused, crashed or reached its time limit. It stays until your next prompt, or until you press `dismiss`. A click on the row opens the pane.
 
-<img alt="The /codecell pane lists the running call and a background job with stop buttons, session counts, last calls and settings." src="assets/screen-pane.png" width="840">
+<img alt="The code tried bash('rm build/old.log'). The card and the row by the prompt say refused: Bash rm. The row has the buttons Code and dismiss." src="assets/screen-refused.png" width="840">
 
-<!-- Screenshot of the pane, four sections. "now": a Python call running 00:08 with 2 calls and a stop button; job1 running 00:16 with buttons "1 stop" and "copy output path" and the first line of its code. "this session": Code 1, Bash 0, Code share 100%, 13k chars stayed in the code, 0 s waiting for checks. "last calls": one successful call. "setup": sandbox on, steering deny, limits 120 s, asked 600 s, background 3600 s. -->
+<!-- Screenshot: Python code calls bash('rm build/old.log') in a try block. The output is "Bash: Permission to use Bash with command rm build/old.log has been denied." The dim line reads "0.0 s, 1 call, refused: Bash rm". The row by the prompt reads "refused: Bash rm" in red, with the buttons "Code" and "dismiss". -->
+
+### The pane
+
+`/codecell` or a click on the row opens the pane, also while Claude works:
+
+<img alt="The pane has the tabs Now, Calls, Setup and a help button. Now lists the running call and a background job, each with a stop button." src="assets/screen-pane.png" width="840">
+
+<!-- Screenshot of the pane, tab "1 Now": a Python call that runs for 00:08 with 2 calls, its title and a stop button; job1 that runs for 00:16, its title and the buttons "stop" and "copy output path". The last line lists the keys. -->
+
+| Tab | Content |
+| --- | --- |
+| Now | A problem, the running call, background jobs, idle interpreters |
+| Calls | The last 20 calls. Open one to see its code and output, copy the code, or go to it in the transcript. |
+| Setup | Interpreters, sandbox, steering and limits |
 
 | Key | Action |
 | --- | --- |
+| `1` `2` `3`, `←` `→` | Change the tab |
+| `j` `k`, `tab` | Go to the next or previous item |
+| `enter` | Open or press the item |
 | `s` | Stop the running call |
-| `1` to `9` | Stop that background job. Claude learns it with your next prompt, and no turn starts. |
+| `x` | Stop the oldest job. Claude learns it with your next prompt, and no turn starts. |
 | `r` | Reset the idle interpreters (asks first) |
-| `esc` | Close |
+| `?` | Show all keys |
+| `esc` | Back. In a list: close |
 
-If the pane has no focus, press `ctrl+x tab` for the keys.
+In fullscreen, everything also works with the mouse. If the pane has no focus, click it or press `ctrl+x tab`. Code and output of past calls stay in memory only, so a reload of the mod drops them from the pane.
 
 ## Libraries
 

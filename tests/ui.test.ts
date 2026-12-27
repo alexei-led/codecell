@@ -1,5 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
-import { activityOf } from '../hooks/live'
+import { activityOf, titleOf } from '../hooks/live'
+import { foldOf } from '../hooks/rows'
 import type { View } from '../types'
 import { fakeKernel, runCell, sleep } from './fake-kernel'
 
@@ -18,17 +19,38 @@ const PANE = {
   },
 } as const
 
-test('the activity line shows long calls and jobs, and nothing else', () => {
+const BAND = {
+  plugin: 'codecell',
+  component: 'AbovePrompt',
+  requestId: 'codecell',
+  surface: 'terminal',
+  props: {
+    hasSurvey: false,
+    isCollapsed: false,
+    isWorking: false,
+    maxRows: 10,
+    bodyColumns: 100,
+    scroll: { offset: 0, bodyRows: 10 },
+    view: {},
+  },
+} as const
+
+test('the row by the prompt shows long calls and jobs, and nothing else', () => {
   const quiet: View = {
     now: 4_000_000,
-    isSandboxed: true,
+    isSandboxed: false,
     jobs: [],
     idle: ['python'],
-    session: { code: 9, bash: 1, keptChars: 1, failed: 1, refused: 0, waitMs: 1 },
     recent: [],
   }
-  const cell = (age: number) => ({
-    cell: { id: 't1', language: 'ts' as const, calls: 0, startedAt: quiet.now - age },
+  const cell = (age: number, calls = 0) => ({
+    cell: {
+      id: 't1',
+      title: 'x',
+      language: 'ts' as const,
+      calls,
+      startedAt: quiet.now - age,
+    },
   })
   const job = { id: 'job1', language: 'python' as const, title: 'x' }
   const jobs = [
@@ -36,19 +58,42 @@ test('the activity line shows long calls and jobs, and nothing else', () => {
     { ...job, startedAt: quiet.now },
   ]
   const cases: [Partial<View>, string | undefined][] = [
-    [{ isSandboxed: false }, undefined],
+    [{}, undefined],
     [cell(2_000), undefined],
-    [cell(42_000), 'code: ts 00:42'],
-    [{ ...cell(42_000), jobs }, 'code: ts 00:42 · 2 jobs 1:01:05'],
+    [cell(42_000, 7), 'ts 00:42 · 7 calls'],
+    [{ ...cell(42_000), jobs }, 'ts 00:42  2 jobs 1:01:05'],
   ]
 
   for (const [change, line] of cases)
     expect(activityOf({ ...quiet, ...change })).toBe(line)
 })
 
-test('a refused inner call shows in the status and in the pane', async ($, on) => {
-  const statuses: (string | undefined)[] = []
+test('a card shows the start while it runs, the failing line after a failure, else no code', () => {
+  const failed = 'File "<cell 3>", line 9, in <module>'
+  const cases: [number, boolean, string, { from: number; count: number }][] = [
+    [20, true, '', { from: 0, count: 8 }],
+    [20, false, 'fine', { from: 0, count: 0 }],
+    [20, false, failed, { from: 7, count: 3 }],
+    // A fold that hides one line costs the row it saves.
+    [9, true, '', { from: 0, count: 9 }],
+    [3, false, 'fine', { from: 0, count: 3 }],
+  ]
 
+  for (const [lines, isRunning, output, shown] of cases)
+    expect(foldOf(lines, { isRunning, output })).toEqual(shown)
+})
+
+test('the model’s title names a call, else its first line that does something', () => {
+  const cases: [string | undefined, string, string][] = [
+    ['Count errors', 'import re', 'Count errors'],
+    [undefined, 'import re\n\n# count\nprint(1)', 'print(1)'],
+    ['  ', 'import re', 'import re'],
+  ]
+
+  for (const [title, code, shown] of cases) expect(titleOf(title, code)).toBe(shown)
+})
+
+test('a refused inner call shows by the prompt, and its code in the pane', async ($, on) => {
   fakeKernel(on, 'Bash', { command: 'rm -r build' })
   // The engine: the model's call is made again as the agent's, which runs it.
   on('agent.call', async (_, e) =>
@@ -56,20 +101,29 @@ test('a refused inner call shows in the status and in the pane', async ($, on) =
       ? { value: await $.tool.run({ tool: 'Code', tool_use_id: 't1', code: 'x' }) }
       : { value: { deny: 'no' } },
   )
-  on('ui.status', (_, e) => {
-    statuses.push(e.text)
-    return { value: undefined }
-  })
   mock.session(on)
   mock.clock(on)
 
-  await $.tool.call({ tool: 'Code', tool_use_id: 't1', code: 'x' })
-  expect(statuses.at(-1)).toBe('refused: Bash rm')
+  await $.tool.call({
+    tool: 'Code',
+    tool_use_id: 't1',
+    title: 'Clean the build',
+    code: 'bash("rm -r build")',
+  })
 
-  const ui = await $.ui.mount(PANE)
+  const band = await $.ui.mount(BAND)
 
-  expect(JSON.stringify(await ui.drawn())).toMatch(/1 call · refused: Bash rm/)
-  await ui.unmount()
+  expect(JSON.stringify(await band.drawn())).toMatch(/refused: Bash rm/)
+
+  const pane = await $.ui.mount(PANE)
+
+  await pane.press({ key: 'problem' })
+  expect(JSON.stringify(await pane.drawn())).toMatch(/Clean the build.*rm -r build/)
+
+  await band.press({ key: 'dismiss' })
+  expect(JSON.stringify(await band.drawn())).not.toMatch(/refused/)
+  await pane.unmount()
+  await band.unmount()
 })
 
 test('a job stopped from the pane starts no turn, and the model is told', async ($, on) => {

@@ -11,7 +11,7 @@
 | `tests/` | Mod tests (`*.test.ts`) and interpreter tests (`kernels.py`) |
 | `types/` | Types of the mod's stored values |
 | `scripts/` | Usage report, diagrams, screenshots |
-| `docs/` | These pages. `docs/design/` holds early prototypes |
+| `docs/` | These pages |
 
 ## Make targets
 

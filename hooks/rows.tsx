@@ -1,16 +1,29 @@
 import type { EngineInterface, RenderInput } from 'claude-code'
 import type { Call } from '../types'
-import { TOOL } from './bridge'
-import { clock, isLong, readCall, readView, short } from './live'
+import {
+  clock,
+  isAllShown,
+  isLong,
+  plural,
+  readCall,
+  readOpened,
+  readView,
+  setOpened,
+  short,
+  titleOf,
+} from './live'
 
-const SHOWN_LINES = 12
+const RUNNING_LINES = 8
+const OUTPUT_LINES = 12
+// Longer lines wrap, so a folded output also has a limit in rows.
+const OUTPUT_ROWS = 16
 // Tab and newline are the only control characters a drawing takes.
 // biome-ignore lint/suspicious/noControlCharactersInRegex: matching them is the point
 const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f]/g
 
-export const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`
+export const linesOf = (text: string) => text.replace(CONTROL, '').trimEnd().split('\n')
 
-export const amount = (chars: number) =>
+const amount = (chars: number) =>
   chars < 1000 ? String(chars) : `${Math.round(chars / 1000)}k`
 
 export const ENDINGS: Record<string, string> = {
@@ -21,10 +34,10 @@ export const ENDINGS: Record<string, string> = {
   denied: 'refused',
 }
 
-/** `py · 0.8 s · 2 calls · 38k chars stayed in the code` */
+/** `0.8 s · 2 calls · 38k chars stayed in the code` */
 export const factsOf = (call: Call) =>
   [
-    short(call.language),
+    call.jobId,
     ENDINGS[call.outcome],
     call.runMs > 0 && `${(call.runMs / 1000).toFixed(1)} s`,
     call.calls > 0 && plural(call.calls, 'call'),
@@ -34,77 +47,131 @@ export const factsOf = (call: Call) =>
     .filter(Boolean)
     .join(' · ')
 
-function cut(text: string, isExpanded?: boolean) {
-  const lines = text.replace(CONTROL, '').trimEnd().split('\n')
-  const shown = isExpanded ? lines : lines.slice(0, SHOWN_LINES)
+type Shown = { from: number; count: number }
 
-  return { text: shown.join('\n'), hidden: lines.length - shown.length }
+/**
+ * The lines of code a card shows: the start while it runs, the failing line after
+ * a failure, none after a success. Code of a few lines always shows.
+ */
+export function foldOf(
+  lines: number,
+  { isRunning, output }: { isRunning: boolean; output: string },
+): Shown {
+  const failed = Number(/"<cell \d+>", line (\d+)/.exec(output)?.[1] ?? 0)
+  const count = isRunning ? RUNNING_LINES : failed > 0 ? 3 : 0
+
+  if (lines <= Math.max(3, count + 1)) return { from: 0, count: lines }
+  return { from: isRunning ? 0 : Math.max(0, failed - 2), count }
 }
 
-/** The call as code in place of its JSON, with a line while it runs. */
+/** One call in a box: title, code, then output and facts when it ends. */
 export async function drawCall($: EngineInterface, e: RenderInput<'ToolUse'>) {
-  const { Box, Code, Text } = $.ui.resolve(e)
-  const { isErrored, isExpanded, input, output, tool_use_id } = e.props
-  // `isRunning` is false while this mod's tool.call hook holds the call.
-  const isRunning = output === undefined && !isErrored
-  const { code, language, background } = input as {
+  const { Box, Button, Code, Text } = $.ui.resolve(e)
+  const { isErrored, isExpanded, output, tool_use_id: id } = e.props
+  const input = e.props.input as {
     code?: string
     language?: string
     background?: boolean
+    title?: string
   }
-  const kind = [language, background && 'background'].filter(Boolean)
-  const source = cut(code ?? '', isExpanded)
-  const color = isRunning ? undefined : isErrored ? 'error' : 'success'
+  const code = input.code ?? ''
+  // `isRunning` is false while this mod's tool.call hook holds the call.
+  const isRunning = output === undefined && !isErrored
   const live = isRunning ? await readView($) : undefined
-  const cell =
-    live && isLong(live) && live.cell?.id === tool_use_id ? live.cell : undefined
+  const cell = live && isLong(live) && live.cell?.id === id ? live.cell : undefined
+  const call = isRunning ? undefined : await readCall($, id)
+  const isStopped = call?.outcome === 'interrupted'
+  const isFailed =
+    !isStopped && (isErrored || (call !== undefined && call.outcome !== 'ok'))
+  const color = isRunning || isStopped ? undefined : isFailed ? 'error' : 'success'
+
+  const source = linesOf(code)
+  const printed = typeof output === 'string' ? linesOf(output) : []
+  // The terminal reports clicks in fullscreen only.
+  const canClick = e.surface !== 'terminal' || e.viewport?.isFullscreen === true
+  const isOpen = (await readOpened($, id)) ?? isAllShown(isExpanded, canClick)
+  const fold = foldOf(source.length, {
+    isRunning,
+    output: isFailed ? printed.join('\n') : '',
+  })
+  const { from, count } = isOpen ? { from: 0, count: source.length } : fold
+  const hidden = source.length - count
+  // The end of an error says what failed.
+  const shown = isOpen
+    ? printed
+    : isFailed
+      ? printed.slice(-OUTPUT_LINES)
+      : printed.slice(0, OUTPUT_LINES)
+  const cut = printed.length - shown.length
+
+  const toggle = (key: string, label: string) =>
+    canClick ? (
+      <Button
+        key={key}
+        plain
+        dimColor
+        label={label}
+        onPress={() => setOpened($, id, !isOpen)}
+      />
+    ) : (
+      <Text dimColor>{label} (ctrl+o)</Text>
+    )
+  const kind = [
+    short(input.language === 'ts' ? 'ts' : 'python'),
+    input.background && 'background',
+    plural(source.length, 'line'),
+  ]
+  const facts = cell
+    ? [
+        `running ${clock((live?.now ?? 0) - cell.startedAt)}`,
+        cell.calls > 0 && plural(cell.calls, 'call'),
+        cell.last,
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : call && factsOf(call)
 
   return (
-    <Box flexDirection="column">
-      <Text>
-        <Text color={color}>⏺</Text> <Text bold>{TOOL}</Text>
-        {kind.length > 0 && <Text dimColor> {kind.join(' · ')}</Text>}
-      </Text>
-      <Box paddingLeft={2} flexDirection="column">
+    <Box
+      flexDirection="column"
+      borderStyle="round"
+      borderColor={isFailed ? 'error' : 'subtle'}
+      paddingX={1}
+    >
+      <Box justifyContent="space-between" gap={2}>
+        <Text wrap="truncate">
+          <Text color={color}>⏺</Text> <Text bold>Code</Text>{' '}
+          {titleOf(input.title, code).replace(CONTROL, ' ')}
+        </Text>
+        <Box flexShrink={0}>
+          <Text dimColor>{kind.filter(Boolean).join(' · ')}</Text>
+        </Box>
+      </Box>
+      {count > 0 && (
         <Code
-          source={source.text}
-          language={language === 'ts' ? 'typescript' : 'python'}
+          source={source.slice(from, from + count).join('\n')}
+          language={input.language === 'ts' ? 'typescript' : 'python'}
+          startLine={from + 1}
+          wrap={isOpen ? 'wrap' : 'truncate-end'}
         />
-        {source.hidden > 0 && <Text dimColor>… +{source.hidden} lines</Text>}
-        {live && cell && (
-          <Text dimColor>
-            {[
-              `⎿ running ${clock(live.now - cell.startedAt)}`,
-              cell.calls > 0 && plural(cell.calls, 'call'),
-              cell.last,
-            ]
-              .filter(Boolean)
-              .join(' · ')}
-          </Text>
+      )}
+      {hidden > 0 &&
+        toggle(
+          'code',
+          count > 0
+            ? `▸ ${plural(hidden, 'more line')}`
+            : `▸ show code, ${plural(hidden, 'line')}`,
         )}
-      </Box>
-    </Box>
-  )
-}
-
-/** The output, then one dim line of facts about the call. */
-export async function drawResult(
-  $: EngineInterface,
-  e: RenderInput<'ToolResult'>,
-  output: string,
-) {
-  const { Box, Text } = $.ui.resolve(e)
-  const call = await readCall($, e.props.tool_use_id)
-  const shown = cut(output, e.props.isExpanded)
-
-  return (
-    <Box paddingLeft={2} flexDirection="row">
-      <Text dimColor>⎿ </Text>
-      <Box flexDirection="column">
-        <Text>{shown.text}</Text>
-        {shown.hidden > 0 && <Text dimColor>… +{shown.hidden} lines</Text>}
-        {call && <Text dimColor>{factsOf(call)}</Text>}
-      </Box>
+      {isOpen && canClick && fold.count < source.length && toggle('code', '▾ show less')}
+      {count > 0 && printed.length > 0 && <Text> </Text>}
+      {isFailed && cut > 0 && toggle('output', `▸ ${plural(cut, 'line')} above`)}
+      {printed.length > 0 && (
+        <Text maxLines={isOpen || isFailed ? undefined : OUTPUT_ROWS}>
+          {shown.join('\n')}
+        </Text>
+      )}
+      {!isFailed && cut > 0 && toggle('output', `▸ ${plural(cut, 'more line')}`)}
+      {facts && <Text dimColor>{facts}</Text>}
     </Box>
   )
 }

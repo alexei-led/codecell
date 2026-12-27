@@ -1,12 +1,13 @@
 export type Language = 'python' | 'ts'
 
-/** What the status entry, the running row and the pane draw. */
+/** What the row by the prompt, the running card and the pane draw. */
 export type View = {
   now: number
   isSandboxed: boolean
   /** The main conversation's running cell. */
   cell?: {
     id: string
+    title: string
     language: Language
     startedAt: number
     calls: number
@@ -21,19 +22,19 @@ export type View = {
   }[]
   /** Interpreters that hold variables. */
   idle: Language[]
-  session: {
-    code: number
-    bash: number
-    keptChars: number
-    failed: number
-    refused: number
-    waitMs: number
-  }
+  /** A refusal, crash or time limit, until the user's next prompt. */
+  problem?: { text: string; callId: string }
+  /** What just ended. Shown for a moment, so that the prompt does not jump. */
+  ended?: string
+  /** Newest first. */
   recent: Call[]
 }
 
-/** One finished Code call. `note` names what was refused; memory only. */
+/** One finished Code call. `id` is its tool_use_id; `note` names what was refused. */
 export type Call = {
+  id: string
+  jobId?: string
+  title: string
   at: number
   language: Language
   outcome: string
@@ -43,12 +44,20 @@ export type Call = {
   note?: string
 }
 
+export type Tab = 'now' | 'calls' | 'setup'
+
+/** `callId`: the call whose code and output the pane shows. */
+export type PaneState = { tab: Tab; isHelp?: boolean; callId?: string }
+
 declare module 'claude-code' {
   interface PluginState {
     codecell: {
       view: Shaped<View>
-      /** Finished calls by tool_use_id, for the line under each result. */
+      /** Finished calls by tool_use_id, for the facts in each card. */
       calls: Shaped<Record<string, Call>>
+      /** Cards that the user opened or closed, by tool_use_id. */
+      opened: Record<string, boolean>
+      pane: PaneState
     }
   }
 }

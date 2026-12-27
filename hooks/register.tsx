@@ -1,4 +1,5 @@
 import type { EngineInterface, Register } from 'claude-code'
+import { drawBand } from './band'
 import { TOOL } from './bridge'
 import { runCell } from './cell'
 import { addJob, type Job, removeJob } from './jobs'
@@ -13,19 +14,20 @@ import {
 } from './kernel'
 import { type Limits, positive, readLimits } from './limits'
 import {
-  clearAlert,
+  clearProblem,
   clock,
-  count,
   keep,
   publish,
+  readVerbose,
   restore,
   setRunning,
   setSandbox,
   stopClock,
+  titleOf,
 } from './live'
-import { drawPane, openPane, PANE } from './pane'
+import { drawPane, openPane, PANE, pressKey, setFocused } from './pane'
 import { drop, kernels, keyOf, LANGUAGES, lostState, settleCell } from './pool'
-import { drawCall, drawResult, ENDINGS } from './rows'
+import { drawCall, ENDINGS } from './rows'
 import { type Advice, steer } from './steer'
 import { inner, outcomeOf, record, save, type Usage } from './usage'
 
@@ -54,6 +56,11 @@ Use Bash for a single plain command, such as git status or a test run.`
 const inputSchema = ({ timeout, maxTimeout }: Limits) => ({
   type: 'object',
   properties: {
+    title: {
+      type: 'string',
+      description:
+        'Always give it: what the code does, in 3 to 8 plain words. The user reads this, not the code',
+    },
     code: { type: 'string', description: 'Source to run' },
     language: {
       type: 'string',
@@ -97,7 +104,7 @@ async function finishJob(
   timeout: number,
   usage: Partial<Usage>,
 ) {
-  const { kernel, code } = job
+  const { kernel, code, title, callId } = job
   const done = await runCell(
     $,
     kernel,
@@ -125,7 +132,14 @@ async function finishJob(
   removeJob(job)
   await closeKernel($, kernel)
   record(ended)
-  count(ended, kernel.tally.refused, job.id)
+  await keep($, ended, {
+    id: callId,
+    jobId: job.id,
+    title,
+    code,
+    output,
+    refused: kernel.tally.refused,
+  })
   await save($)
   await publish($)
   $.ui.toast(`${job.id} ${ENDINGS[outcome] ?? 'finished'} after ${clock(runMs)}`)
@@ -183,7 +197,7 @@ export const register: Register = (on, options) => {
   on('tool.call', { tool: TOOL }, async ($, e, next) => {
     if (next.origin.plugin !== 'engine') return next(e)
 
-    const { code, language = 'python', timeout, background, reset, agentId } = e
+    const { title, code, language = 'python', timeout, background, reset, agentId } = e
     const key = keyOf(agentId, language)
     const startedAt = Date.now()
 
@@ -194,7 +208,7 @@ export const register: Register = (on, options) => {
     const ran = await $.agent.call(
       {
         tool: TOOL,
-        input: { code, language, timeout, background, reset },
+        input: { title, code, language, timeout, background, reset },
         agentId,
       },
       { signal: next.signal },
@@ -221,10 +235,15 @@ export const register: Register = (on, options) => {
           ? 'interrupted'
           : (run.usage.outcome ?? (run.startedAt ? 'error' : 'denied')),
       }
-      const call = count(usage, run.refused)
 
       record(usage)
-      if (call) await keep($, run.id, call)
+      await keep($, usage, {
+        id: run.id,
+        title: titleOf(title, code),
+        code,
+        output: text,
+        refused: run.refused,
+      })
     }
     if (!next.signal.aborted) await publish($)
     await save($)
@@ -265,7 +284,14 @@ export const register: Register = (on, options) => {
 
       const { backgroundTimeout } = limits
       const limit = Math.min(positive(timeout, backgroundTimeout), backgroundTimeout)
-      const job = addJob({ kernel, language, code, startedAt })
+      const job = addJob({
+        callId: run.id,
+        title: titleOf(e.title, code),
+        kernel,
+        language,
+        code,
+        startedAt,
+      })
 
       run.isJob = true
       run.usage.language = language
@@ -304,7 +330,14 @@ export const register: Register = (on, options) => {
     kernel.isBusy = true
     kernel.isStoppedByUser = false
     kernel.tally = emptyTally()
-    if (!agentId) setRunning({ id: run.id, language, startedAt, tally: kernel.tally })
+    if (!agentId)
+      setRunning({
+        id: run.id,
+        title: titleOf(e.title, code),
+        language,
+        startedAt,
+        tally: kernel.tally,
+      })
     try {
       await publish($)
 
@@ -349,11 +382,12 @@ export const register: Register = (on, options) => {
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: 'codecell',
-      description: "Show running code, background jobs and this session's numbers",
+      description: 'Show running code, background jobs and past calls',
       // Stopping a cell is worth most while it runs.
       immediate: true,
     })
     await restore($)
+    await readVerbose($)
     setSandbox((await readSandbox($)).isOn)
     await publish($)
     return next(e)
@@ -365,10 +399,10 @@ export const register: Register = (on, options) => {
     return { text: isPlaced ? 'Code pane opened.' : 'The Code pane has no room here.' }
   })
 
-  // An alert stays until the user's next prompt, not a job's message.
+  // A problem stays until the user's next prompt, not a job's message.
   on('prompt.submit', async ($, e, next) => {
     if (['composer', 'bridge', 'sdk'].includes(e.origin.kind)) {
-      clearAlert()
+      clearProblem()
       await publish($)
     }
     return next(e)
@@ -401,15 +435,38 @@ export const register: Register = (on, options) => {
     e.props.tool === TOOL ? drawCall($, e) : next(e),
   )
 
-  on('ui.render', { component: 'ToolResult' }, ($, e, next) =>
-    e.props.tool === TOOL && typeof e.props.output === 'string'
-      ? drawResult($, e, e.props.output)
-      : next(e),
+  // The card holds the output too.
+  on('ui.render', { component: 'ToolResult' }, ($, e, next) => {
+    const { Box } = $.ui.resolve(e)
+
+    return e.props.tool === TOOL ? <Box /> : next(e)
+  })
+
+  on(
+    'ui.render',
+    { component: 'AbovePrompt' },
+    async ($, e, next) => (await drawBand($, e)) ?? next(e),
   )
 
   on('ui.render', { component: 'Pane', requestId: PANE }, ($, e) =>
     drawPane($, e, options, limits),
   )
+
+  on('ui.focus', { requestId: PANE }, (_, e, next) => {
+    setFocused(e.element)
+    return next(e)
+  })
+
+  on('ui.key', { component: 'Pane', requestId: PANE }, ($, e, next) =>
+    e.ctrl || e.meta || !pressKey($, e.key) ? next(e) : {},
+  )
+
+  on('config.set', { key: 'verbose' }, async ($, e, next) => {
+    const set = await next(e)
+
+    await readVerbose($)
+    return set
+  })
 
   let hints = 0
 
@@ -446,7 +503,6 @@ export const register: Register = (on, options) => {
     }
 
     record(usage)
-    count(usage)
     await save($)
 
     if (!advice || ran.deny !== undefined || hints++ % 5 !== 0) return ran

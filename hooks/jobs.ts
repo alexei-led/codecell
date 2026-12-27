@@ -2,10 +2,11 @@ import type { EngineInterface } from 'claude-code'
 import type { View } from '../types'
 import { type Kernel, type Language, send } from './kernel'
 
-const TITLE = 60
-
 export type Job = {
   id: string
+  /** The tool_use_id of the call that started it. */
+  callId: string
+  title: string
   kernel: Kernel
   language: Language
   code: string
@@ -25,11 +26,11 @@ export function addJob(job: Omit<Job, 'id'>): Job {
 export const removeJob = (job: Job) => running.delete(job.id)
 
 export const listJobs = (): View['jobs'] =>
-  [...running.values()].map(({ id, kernel, language, code, startedAt }) => ({
+  [...running.values()].map(({ id, title, kernel, language, startedAt }) => ({
     id,
     language,
     startedAt,
-    title: (code.trim().split('\n')[0] ?? '').slice(0, TITLE),
+    title,
     output: kernel.output,
   }))
 

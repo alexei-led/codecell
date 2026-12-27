@@ -42,7 +42,7 @@ The path must be absolute or start with `~`. Separate several folders with `:`. 
 
 1. Start a session with the mod.
 2. Type `/codecell`. A pane opens. Close it with `esc`.
-3. Ask: `Use the Code tool to print sys.version.` The result shows the Python version and a dim line with the run time.
+3. Ask: `Use the Code tool to print sys.version.` A card shows the Python version and the run time.
 
 ## Update and uninstall
 

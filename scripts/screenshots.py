@@ -55,6 +55,7 @@ def make_demo(folder):
         ]
         (folder / "logs" / f"{service}.log").write_text("\n".join(lines) + "\n")
     settings = {
+        "tui": "fullscreen",  # clicks work only there
         "sandbox": {"enabled": True, "autoAllowBashIfSandboxed": True},
         "permissions": {"deny": ["Bash(rm *)"]},
     }
@@ -131,6 +132,14 @@ class Session:
         self.pump(1)
         os.write(self.fd, b"\r")
 
+    def click(self, pattern):
+        row = max(y for y, line in enumerate(self.screen.display) if re.search(pattern, line))
+        column = re.search(pattern, self.screen.display[row]).start() + 3
+        for end in "Mm":  # button down, then up
+            os.write(self.fd, f"\x1b[<0;{column};{row + 1}{end}".encode())
+            time.sleep(0.05)
+        self.pump(2)
+
     def turn(self, line, done, seconds=90):
         self.type(line)
         self.wait(done, seconds)
@@ -168,10 +177,12 @@ def capture():
     try:
         s.wait(r"Try \"|\? for shortcuts", 30)
         s.turn(
-            "In one Code call, read each logs/*.log with tool('Read'), count the 5xx lines per "
-            "service and print one line per service. Keep the code under 8 lines. Then answer in one short sentence.",
+            "In one Code call, read each logs/*.log with tool('Read'), count the lines with ' 503 ' per "
+            "service and print one line per service. Keep the code under 8 lines. Do not check it with a "
+            "second call. Then answer in one short sentence.",
             r"chars stayed in the code",
         )
+        s.click(r"▸ show code")
         s.snapshot("call")
         s.turn(
             "Call the Code tool with background set to true and this code, then answer 'Started.': "
@@ -185,9 +196,9 @@ def capture():
         s.wait(r"running 00:0[5-9]")
         s.snapshot("running")
         s.type("/codecell")
-        s.wait(r"this session")
+        s.wait(r"\[ 1 Now")
         s.snapshot("pane")
-        os.write(s.fd, b"1")  # stop the background run
+        os.write(s.fd, b"x")  # stop the background run
         s.pump(2)
         os.write(s.fd, b"\x1b")
         s.pump(30)
@@ -284,6 +295,8 @@ def plain(row):
 def crop(rows, start, end=None):
     """From the last row that matches `start` to the next one that matches `end`, or the last text."""
     rows = [row for row in rows if not MODE_LINE.search(plain(row))]
+    # Fullscreen keeps the prompt at the bottom: of several empty rows, one stays.
+    rows = [row for i, row in enumerate(rows) if plain(row) or (i and plain(rows[i - 1]))]
     lines = [plain(row) for row in rows]
     first = max(i for i, line in enumerate(lines) if re.search(start, line))
     last = len(lines)
@@ -295,7 +308,7 @@ def crop(rows, start, end=None):
 
 
 # Claude Code's own line under the prompt.
-MODE_LINE = re.compile(r"INSERT|mode on|for agents|for shortcuts")
+MODE_LINE = re.compile(r"INSERT|mode on|for agents|for shortcuts|^ +\d+ tokens$")
 # name: (first row, the row to stop before, window title)
 SHOTS = {
     "call": (r"^❯ In one Code call", r"^─{10}", "Claude Code — one Code call"),

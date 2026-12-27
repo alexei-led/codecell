@@ -7,6 +7,7 @@ export const TOOL = 'Code'
 declare module 'claude-code' {
   interface BuiltinToolInputs {
     Code: {
+      title?: string
       code: string
       language?: 'python' | 'ts'
       timeout?: number
