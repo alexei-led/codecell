@@ -84,7 +84,7 @@ The command of the `python` and `bun` options is split at spaces and runs withou
 | `high`     | for each step of more than one plain command                                                                                                                                    | data work, research, many tool calls                |
 | `max`      | for all commands, reads and searches                                                                                                                                            | long analysis. More of the work is inside the cards |
 
-The level sets the description of `Code`. Except for `low`, it also sets a section of the system prompt and a note on the Bash description. In our test, all levels gave correct results at about the same cost. What changed was the tools that Claude chose.
+The level sets the description of `Code`. Except for `low`, it also sets a section of the system prompt and a note on the Bash description. With `max`, more files are read by plain code, which `Read` rules do not see: use it with the [sandbox](permissions.md) on. In our test, all levels gave correct results at about the same cost. What changed was the tools that Claude chose.
 
 ### `steer`
 

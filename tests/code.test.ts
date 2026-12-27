@@ -416,6 +416,7 @@ for (const [use, steerMode, decision, isRefused, isHinted] of [
   ['high', 'auto', 'allow', true, false],
   ['high', 'auto', 'ask', true, false],
   ['high', 'auto', 'deny', false, false],
+  ['max', 'auto', 'allow', true, false],
   // The user's own choice wins over the level's.
   ['balanced', 'deny', 'allow', true, false],
   ['high', 'off', 'allow', false, false],
@@ -439,10 +440,19 @@ for (const [use, added] of [
   ['balanced', ['codecell:when-to-use']],
 ] as const)
   test(
-    `use=${use} adds ${added.length} sections to the system prompt`,
+    `use=${use} ${added.length ? 'adds to' : 'leaves alone'} the system prompt and the Bash description`,
     { options: { use } },
     async ($, on) => {
       on('prompt.compose', () => ({ sections: [] }))
+      on('tool.describe', (_, e) => ({ description: e.description }))
+
+      const { description } = await $.tool.describe({
+        tool: 'Bash',
+        description: 'Runs a command.',
+        provider: { plugin: 'engine', tier: 'core' },
+      })
+
+      expect(description === 'Runs a command.').toBe(added.length === 0)
 
       const { sections } = await $.prompt.compose({
         model: 'm',

@@ -36,15 +36,16 @@ const amount = (chars: number) =>
 
 // Lines of diff in a folded card, and in an open one.
 const DIFF_LINES = 24
-const DIFF_LINES_OPEN = 300
+const DIFF_LINES_OPEN = 200
 
 /** The changes that fit. A diff cut in the middle does not draw, so each is whole. */
 export function fitting(changes: Change[], isOpen: boolean) {
   let room = isOpen ? DIFF_LINES_OPEN : DIFF_LINES
 
   return changes.filter(({ lines }) => {
+    if (lines > room) return false
     room -= lines
-    return room >= 0
+    return true
   })
 }
 

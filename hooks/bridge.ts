@@ -92,6 +92,8 @@ export async function runTool(
   const startedAt = Date.now()
 
   tally.last = brief(tool, input)
+  // Before the call: one that Esc cuts can have run, and still ends as refused.
+  if (tool === 'Bash' && input.dangerouslyDisableSandbox === true) tally.unsandboxed++
   if (tally.pending++ === 0) tally.since = startedAt
 
   // A hook's refusal rejects. A rule's or the user's resolves.
@@ -109,7 +111,6 @@ export async function runTool(
   }
   // Not a refused one: its name can be any text, and these go to the usage records.
   tally.calls[tool] = (tally.calls[tool] ?? 0) + 1
-  if (tool === 'Bash' && input.dangerouslyDisableSandbox === true) tally.unsandboxed++
   if (ran.isError) return { error: ran.text ?? 'the tool failed' }
   if (tool === 'Edit' || tool === 'Write') {
     const path = String(input.file_path)

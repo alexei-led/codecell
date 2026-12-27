@@ -159,27 +159,45 @@ const structuredPatch = [
 
 test('a card draws whole changes only, as many as fit', () => {
   const change = (lines: number) => ({ file: 'a.ts', diff: '', lines })
-  const changes = [change(20), change(10), change(290)]
+  const [large, small, huge] = [change(30), change(2), change(290)]
 
-  expect(fitting(changes, false)).toEqual([changes[0]!])
-  expect(fitting(changes, true)).toEqual(changes.slice(0, 2))
+  // One that does not fit hides none after it.
+  expect(fitting([large, small, huge], false)).toEqual([small])
+  expect(fitting([huge, large, small], true)).toEqual([large, small])
 })
 
 // The folded code hides both from the user.
-for (const [tool, input, line] of [
-  ['Edit', { file_path: '/project/app/a.ts' }, /\+new line.*edited a\.ts/],
+const UNSANDBOXED = { command: 'gh pr list', dangerouslyDisableSandbox: true }
+const done = { value: { result: { structuredPatch }, text: 'done' } }
+
+for (const [what, tool, input, isSandboxed, reply, line] of [
   [
-    'Bash',
-    { command: 'gh pr list', dangerouslyDisableSandbox: true },
-    /1 command asked to run outside the sandbox/,
+    'an edit',
+    'Edit',
+    { file_path: '/project/app/a.ts' },
+    true,
+    done,
+    /app\/a\.ts.*\+new line.*edited a\.ts/,
   ],
+  ['a command outside the sandbox', 'Bash', UNSANDBOXED, true, done, /1 command asked/],
+  [
+    'a refused one',
+    'Bash',
+    UNSANDBOXED,
+    true,
+    { value: { deny: 'no' } },
+    /1 command asked.*refused: Bash gh/,
+  ],
+  ['the flag with no sandbox', 'Bash', UNSANDBOXED, false, done, /^(?!.*asked)/],
 ] as const)
-  test(`a card says what its code did with ${tool}`, async ($, on) => {
-    fakeKernel(on, tool, input)
+  test(`a card says what its code did: ${what}`, async ($, on) => {
+    const { sandbox } = fakeKernel(on, tool, input)
+
+    sandbox.enabled = isSandboxed
     on('agent.call', async (_, e) =>
       e.tool === 'Code'
         ? { value: await $.tool.run({ tool: 'Code', tool_use_id: 't1', code: 'x' }) }
-        : { value: { result: { structuredPatch }, text: 'done' } },
+        : reply,
     )
     mock.session(on)
     await $.tool.call({ tool: 'Code', tool_use_id: 't1', code: 'x' })

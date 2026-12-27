@@ -38,7 +38,7 @@ const LEVELS: Record<string, Level> & { balanced: Level } = {
     when: 'Do your work through this tool: run shell commands with bash(), and read and search files with code. Gather several steps into one call and print only what you need to read.',
     steering: {
       prompt: `Prefer the ${TOOL} tool to Bash, Read, Grep and Glob for every step that reads, searches or runs anything. Gather several steps into one ${TOOL} call and print only the answer.`,
-      note: `If you have the ${TOOL} tool, do not use this one: run commands with bash() inside it.`,
+      note: `If you have the ${TOOL} tool and its calls are not refused, do not use this one: run commands with bash() inside it.`,
     },
     steer: 'deny',
   },

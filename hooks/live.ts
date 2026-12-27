@@ -61,7 +61,7 @@ let isCollapsed = false
 let active: { text: string; at: number } | undefined
 let timer: Timer | undefined
 
-/** One changed place in a file, as a unified diff. */
+/** One changed place in a file, as a unified diff. `file`: its path in the project. */
 export type Change = { file: string; diff: string; lines: number }
 
 // Code, output and changes of the recent calls. In memory only: they can hold private data.
@@ -72,10 +72,10 @@ const nameOf = (path: string) => lineOf(path.split('/').at(-1) ?? '')
 // A drawing has a limit in characters, and a line of generated code can pass it alone.
 const LINE_CHARS = 200
 
-const changesOf = (tally?: Tally): Change[] =>
+const changesOf = (root: string, tally?: Tally): Change[] =>
   [...(tally?.edited ?? [])].flatMap(([path, hunks]) =>
     hunks.map(({ oldStart, oldLines, newStart, newLines, lines }) => ({
-      file: nameOf(path),
+      file: lineOf(path.startsWith(`${root}/`) ? path.slice(root.length + 1) : path),
       diff: [
         `@@ -${oldStart},${oldLines} +${newStart},${newLines} @@`,
         ...lines.map(line => clean(line).slice(0, LINE_CHARS)),
@@ -229,7 +229,9 @@ export async function keep($: EngineInterface, usage: Usage, finished: Finished)
   }
 
   recent = [ended, ...recent].slice(0, RECENT)
-  texts.set(id, { code, output, changes: changesOf(tally) })
+  const root = await $.session.root().catch(() => '')
+
+  texts.set(id, { code, output, changes: changesOf(root, tally) })
   for (const old of texts.keys())
     if (!recent.some(({ id }) => id === old)) texts.delete(old)
   await update($, memberOf(call, { requestId: id }), () => ended).catch(() => {})

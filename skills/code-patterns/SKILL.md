@@ -7,12 +7,17 @@ description: Patterns, traps and a standard-library cheat sheet for the Code too
 
 ## Pick the tool
 
-| Task                                              | Use                           |
-| ------------------------------------------------- | ----------------------------- |
-| One command: git, a build, a test run             | Bash                          |
-| Read a file that you must see whole               | Read                          |
-| Change a source file                              | Edit, so the user sees a diff |
-| Loop, parse, count, join, several dependent calls | Code                          |
+The description of the Code tool comes first: the user can ask for more or less of it. Without a word there:
+
+| Task                                              | Use                            |
+| ------------------------------------------------- | ------------------------------ |
+| One command: git, a build, a test run             | Bash                           |
+| Read a file that you must see whole               | Read                           |
+| One change in a source file                       | Edit                           |
+| Several changes, and the check after them         | Code, with `tool("Edit", ...)` |
+| Loop, parse, count, join, several dependent calls | Code                           |
+
+Change files from code with `tool("Edit")` or `tool("Write")`, not with `open()`: the user sees a diff of those only. Edit needs a `tool("Read")` of the file before it.
 
 ## Work pattern
 
