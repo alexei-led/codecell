@@ -57,7 +57,7 @@ def make_demo(folder):
     settings = {
         "tui": "fullscreen",  # clicks work only there
         "sandbox": {"enabled": True, "autoAllowBashIfSandboxed": True},
-        "permissions": {"allow": ["Code"], "deny": ["Bash(rm *)"]},
+        "permissions": {"deny": ["Bash(rm *)"]},
     }
     (folder / ".claude" / "settings.json").write_text(json.dumps(settings))
 
@@ -96,6 +96,7 @@ class Session:
             "--strict-mcp-config",
             "--permission-mode",
             "default",
+            "--allowed-tools=Code",
             "--plugin-dir",
             str(ROOT),
         ]

@@ -75,7 +75,7 @@ How to open a card:
 
 <img alt="A running card shows 8 lines of code and: running 00:06, 2 calls, Bash wc. The row by the prompt shows the call, one background job and a Code button." src="assets/screen-running.png" width="840">
 
-<!-- Screenshot: a card with a title and a Python call that runs bash('wc -l ...') and time.sleep(4) for each file in logs/. Under the code: "running 00:06, 2 calls, Bash wc". The row by the prompt reads "py 00:06, 2 calls, 1 job 00:14" with the button "Code". -->
+<!-- Screenshot: a card with a title and a Python call that runs bash('wc -l ...') and time.sleep(4) for each file in logs/. Under the code: "running 00:06, 2 calls, Bash wc". The row by the prompt reads "py 00:06, 2 calls, 1 job 00:13" with the button "Code". -->
 
 ### The row by the prompt
 
@@ -83,7 +83,7 @@ The row appears for a long call, a background job or a problem, and only then. A
 
 <img alt="The code tried bash('rm build/old.log'). The card and the row by the prompt say refused: Bash rm. The row has the buttons Code and dismiss." src="assets/screen-refused.png" width="840">
 
-<!-- Screenshot: Python code calls bash('rm build/old.log') in a try block. The output is "Bash: Permission to use Bash with command rm build/old.log has been denied." The dim line reads "0.0 s, 1 call, refused: Bash rm". The row by the prompt reads "refused: Bash rm" in red, with the buttons "Code" and "dismiss". -->
+<!-- Screenshot: Python code calls bash('rm build/old.log') in a try block. The output is "Bash: Permission to use Bash with command rm build/old.log has been denied." The dim line reads "0.0 s, refused: Bash rm". The row by the prompt reads "refused: Bash rm" in red, with the buttons "Code" and "dismiss". -->
 
 ### The pane
 
@@ -91,7 +91,7 @@ The row appears for a long call, a background job or a problem, and only then. A
 
 <img alt="The pane has the tabs Now, Calls, Setup and a help button. Now lists the running call and a background job, each with a stop button." src="assets/screen-pane.png" width="840">
 
-<!-- Screenshot of the pane, tab "1 Now": a Python call that runs for 00:08 with 2 calls, its title and a stop button; job1 that runs for 00:16, its title and the buttons "stop" and "copy output path". The last line lists the keys. -->
+<!-- Screenshot of the pane, tab "1 Now": a Python call that runs for 00:08 with 2 calls, its title and a stop button; job1 that runs for 00:15, its title and the buttons "stop" and "copy output path". The last line lists the keys. -->
 
 | Tab | Content |
 | --- | --- |

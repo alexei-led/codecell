@@ -19,9 +19,9 @@ A Claude Code mod that adds a `Code` tool: persistent Python and TypeScript that
 - **Tools from code:** `bash()` and `tool()` run Claude Code tools. Permission rules apply to each call.
 - **State:** variables, imports and functions stay between calls, one interpreter for each language.
 
-<img alt="Terminal: a card with the title Count 503 lines per log service. Four lines of Python read four log files with tool('Read') and print four counts. 13k chars stayed in the code." src="docs/assets/screen-call.png" width="840">
+<img alt="Terminal: a card with the title Count 503 lines per log service. Six lines of Python read four log files with tool('Read') and print four counts. 13k chars stayed in the code." src="docs/assets/screen-call.png" width="840">
 
-<!-- Screenshot: a Claude Code session. The user asks for the number of lines with 503 in each file of logs/. Claude makes one Code call, drawn as a card with a title. Its Python loops over the files, calls tool('Read') for each and counts. The output is one line for each service (api 8, auth 6, billing 4, search 3). Under it: "0.7 s, 4 calls, 13k chars stayed in the code". -->
+<!-- Screenshot: a Claude Code session. The user asks for the number of lines with 503 in each file of logs/. Claude makes one Code call, drawn as a card with a title. Its Python loops over the files, calls tool('Read') for each and counts. The output is one line for each service (api 8, auth 6, billing 4, search 3). Under it: "0.6 s, 4 calls, 13k chars stayed in the code". -->
 
 ## When to use it
 
