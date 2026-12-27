@@ -11,6 +11,8 @@ export type Kernel = {
   sandbox?: string
   /** The session's project folder when it started. */
   root: string
+  /** Which interpreter it is, as it said when it started. */
+  runtime?: { version: string; path?: string }
   isStoppedByUser?: boolean
   /** It did not answer a stop, which ended it. */
   isKilled?: boolean
@@ -48,7 +50,14 @@ export type Done = {
   lost?: boolean
 }
 
-type KernelMessage = { type: 'ready'; output?: string | null } | ToolRequest | Done
+type Ready = {
+  type: 'ready'
+  output?: string | null
+  version?: string
+  path?: string
+}
+
+type KernelMessage = Ready | ToolRequest | Done
 
 export const describe = (error: unknown) =>
   error instanceof Error ? error.message : String(error)
@@ -132,6 +141,7 @@ export async function openKernel(
     if (ready?.type !== 'ready')
       throw new Error(kernel.errors.trim() || 'it exited or gave no answer')
     kernel.output = ready.output ?? undefined
+    if (ready.version) kernel.runtime = { version: ready.version, path: ready.path }
     return kernel
   } catch (error) {
     await closeKernel($, kernel)

@@ -15,6 +15,10 @@ export type View = {
     startedAt: number
     calls: number
     last?: string
+    /** Its time limit in seconds. */
+    limit?: number
+    /** How long its code has run: the time the limit counts. */
+    codeMs?: number
   }
   jobs: {
     id: string
@@ -45,12 +49,34 @@ export type Call = {
   calls: number
   keptChars: number
   note?: string
+  /** How often the code called each tool. */
+  tools?: Record<string, number>
 }
 
-export type Tab = 'now' | 'calls' | 'setup'
+/** What the machine has, for the pane and `/codecell runtimes`. */
+export type Runtimes = {
+  isChecked: boolean
+  claude?: string
+  /** Null: not found. Undefined: not checked. The same for `bun`. */
+  uv?: string | null
+  bun?: string | null
+  /** A `bun` command of the user's own, which the check does not run. */
+  ownBun?: string
+  python?: { version?: string; from?: string; path?: string }
+}
 
-/** `callId`: the call whose code and output the pane shows. */
-export type PaneState = { tab: Tab; isHelp?: boolean; callId?: string }
+export type Tab = 'home' | 'calls' | 'runtimes' | 'settings'
+
+/**
+ * `callId`: the call whose code and output the pane shows. `draft`: options changed
+ * in the Settings tab and not saved yet.
+ */
+export type PaneState = {
+  tab: Tab
+  isHelp?: boolean
+  callId?: string
+  draft?: Record<string, string | number>
+}
 
 declare module 'claude-code' {
   interface PluginState {
@@ -60,7 +86,8 @@ declare module 'claude-code' {
       call: StateFamily<Shaped<Call | null>>
       /** Whether the user opened or closed a card, by tool_use_id. */
       opened: StateFamily<boolean | null>
-      pane: PaneState
+      pane: Shaped<PaneState>
+      runtimes: Shaped<Runtimes>
     }
   }
 }

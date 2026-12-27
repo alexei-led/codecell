@@ -146,4 +146,9 @@ createReadStream('', { fd: 4, encoding: 'utf8' })
   })
   .on('close', () => process.exit(0)) // the mod is gone
 
-send({ type: 'ready', output: isJob ? outputPath : undefined })
+send({
+  type: 'ready',
+  output: isJob ? outputPath : undefined,
+  version: Bun.version,
+  path: process.execPath,
+})

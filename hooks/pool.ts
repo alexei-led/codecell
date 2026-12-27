@@ -109,6 +109,20 @@ export async function dropMain($: EngineInterface) {
 export const idle = () =>
   LANGUAGES.filter(language => kernels.get(keyOf(undefined, language))?.isBusy === false)
 
+/** The main conversation's interpreter of a language, while it is in this folder. */
+export function runtimeInUse(language: Language, root: string) {
+  const kernel = kernels.get(keyOf(undefined, language))
+
+  return kernel?.root === root ? kernel.runtime : undefined
+}
+
+/** What a reload would take away, of the main conversation and of subagents. */
+export function held() {
+  const all = [...kernels.values()]
+
+  return { isHeld: all.length > 0, isRunning: all.some(({ isBusy }) => isBusy) }
+}
+
 /** For the pane: stops the main conversation's running cell. */
 export async function stopMain($: EngineInterface) {
   for (const language of LANGUAGES) {

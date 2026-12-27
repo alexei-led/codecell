@@ -12,7 +12,7 @@ export async function drawBand($: EngineInterface, e: RenderInput<'AbovePrompt'>
   setCollapsed(e.props.isCollapsed)
   if (e.props.hasSurvey || !(problem || activity || ended)) return undefined
 
-  const open = () => openPane($, 'now')
+  const open = () => openPane($, 'home')
 
   return (
     <Box gap={2}>

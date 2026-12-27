@@ -1,4 +1,5 @@
 import type { PluginOptions } from 'claude-code'
+import { LONGEST } from './options'
 
 /** Seconds. */
 export type Limits = {
@@ -6,9 +7,6 @@ export type Limits = {
   maxTimeout: number
   backgroundTimeout: number
 }
-
-// Claude Code ends a hook's work after 20 minutes, and the call with it.
-const LONGEST = 1140
 
 const positive = (value: unknown, otherwise: number) =>
   Number(value) > 0 ? Number(value) : otherwise

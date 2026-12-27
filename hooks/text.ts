@@ -29,6 +29,14 @@ export function clock(ms: number) {
   return `${hours ? `${hours}:` : ''}${minutes}:${two(seconds % 60)}`
 }
 
+/** A clock time, as `15:04`. */
+export function time(at: number) {
+  const date = new Date(at)
+  const two = (n: number) => String(n).padStart(2, '0')
+
+  return `${two(date.getHours())}:${two(date.getMinutes())}`
+}
+
 export const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`
 
 /** The model's title, else the first line that does something. */

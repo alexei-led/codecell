@@ -4,6 +4,8 @@ import { drawBand } from './band'
 import { steerBash } from './bash'
 import { drawCall, readVerbose } from './card'
 import { callCode, runCode, type Setup } from './code'
+import { ALIAS, ARGUMENT_HINT, NAME, runCommand, suggestions } from './command'
+import { listJobs } from './jobs'
 import { readSandbox } from './kernel'
 import { readLimits } from './limits'
 import {
@@ -15,17 +17,20 @@ import {
   setSandbox,
   stopClock,
 } from './live'
-import { drawPane, openPane, PANE, pressKey, setFocused, setPane } from './pane'
+import { drawPane, PANE, pressKey, restorePane, setFocused } from './pane'
 import { dropMain, endTurn } from './pool'
 import { findRuntimes } from './runtimes'
 import { BASH_NOTE, PROMPT } from './steer'
 import { codeTool, TOOL } from './tool'
 import { save } from './usage'
+import { check, forgetRuntimes, setOptions } from './versions'
 
 /** What the mod hooks. Each hook's work is in the module it names. */
 export const register: Register = (on, options) => {
   const limits = readLimits(options)
   const setup: Setup = { options, limits, broken: new Set(), isInteractive: true }
+
+  setOptions(options)
 
   // Looked up once for a conversation: a tool text that changes empties the prompt cache.
   let runtimes: Promise<string> | undefined
@@ -51,25 +56,41 @@ export const register: Register = (on, options) => {
   on('tool.run', { tool: TOOL }, ($, e, next) => runCode($, e, next, setup))
 
   on('session.start', async ($, e, next) => {
-    await $.command.register({
-      name: 'codecell',
-      description: 'Show running code, background jobs and past calls',
+    const command = {
+      name: NAME,
+      description: 'Code pane: what runs, versions and options',
+      argumentHint: ARGUMENT_HINT,
       // Stopping a cell is worth most while it runs.
-      immediate: true,
-    })
+      immediate: true as const,
+    }
+
+    // Another command can hold the alias, which would refuse the whole command.
+    await $.command
+      .register({ ...command, aliases: [ALIAS] })
+      .catch(() => $.command.register(command))
+    await forgetRuntimes($)
+    // The pane stays open over a reload, which the change of an option makes.
+    if ((await $.ui.panes().catch(() => [])).some(({ id }) => id === PANE)) void check($)
     setup.isInteractive = e.isInteractive
     await reportLost($, await restore($))
-    await setPane($, { tab: 'now' })
+    await restorePane($, options)
     await readVerbose($)
     setSandbox((await readSandbox($)) !== undefined)
     await publish($)
     return next(e)
   })
 
-  on('command.run', { command: 'codecell' }, async $ => {
-    const { isPlaced } = await openPane($)
+  on('command.run', { command: NAME }, ($, e) => runCommand($, e, options))
 
-    return { text: isPlaced ? 'Code pane opened.' : 'The Code pane has no room here.' }
+  // The words after the command, once a letter of one is typed.
+  on('prompt.autocomplete', async (_, e, next) => {
+    const mine = suggestions(
+      e,
+      listJobs().map(({ id }) => id),
+    )
+
+    if (mine.length === 0) return next(e)
+    return { suggestions: [...(await next(e)).suggestions, ...mine] }
   })
 
   // A problem stays until the user's next prompt, not a job's message.

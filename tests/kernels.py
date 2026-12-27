@@ -544,5 +544,36 @@ def test_python_is_found_and_nothing_is_created(tmp_path, has_uv, has_venv):
     assert sorted(tmp_path.iterdir()) == before
 
 
+@pytest.mark.parametrize("on_path", [None, "activated", "linked"], ids=[".venv", "activated", "linked"])
+def test_the_version_check_runs_nothing_of_the_project(tmp_path, on_path):
+    """Opening the pane runs probe.sh with no permission prompt."""
+    project, venv_dir = tmp_path / "project", tmp_path / "project" / ".venv"
+    (venv_dir / "bin").mkdir(parents=True)
+    (venv_dir / "pyvenv.cfg").write_text("home = /usr/bin\nversion_info = 3.13.1\n")
+    ran_marker = tmp_path / "ran"
+    for name in ("python", "python3", "uv", "bun", "sh", "sed", "head", "dirname"):
+        for folder in (venv_dir / "bin", project):
+            program = folder / name
+            program.write_text(f"#!/bin/sh\ntouch {ran_marker}\n")
+            program.chmod(0o755)
+    # An activated environment puts its programs first on PATH, and PATH can name
+    # the project through a link to it.
+    (tmp_path / "alias").symlink_to(project)
+    root = tmp_path / "alias" if on_path == "linked" else project
+    path, env = "/usr/bin:/bin", {}
+    if on_path:
+        path = f"{root / '.venv' / 'bin'}:{root}:{path}"
+    if on_path == "activated":
+        env = {"VIRTUAL_ENV": str(venv_dir)}
+    env["PATH"] = path
+
+    script = ["/bin/sh", str(KERNELS / "probe.sh"), str(project), "bun"]
+    found = subprocess.check_output(script, cwd=project, env=env, text=True).splitlines()
+
+    assert "venv 3.13.1" in found
+    assert ("uv skipped" in found) is bool(on_path)
+    assert not ran_marker.exists()
+
+
 if __name__ == "__main__":
     sys.exit(pytest.main([__file__, "-q", "-n", "4", "-p", "no:cacheprovider", *sys.argv[1:]]))
