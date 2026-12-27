@@ -1,5 +1,10 @@
 # code-tool
 
+[![CI](https://github.com/alexei-led/code-tool/actions/workflows/ci.yml/badge.svg)](https://github.com/alexei-led/code-tool/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/alexei-led/code-tool)](https://github.com/alexei-led/code-tool/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![Claude Code 2.1.358 or later](https://img.shields.io/badge/Claude_Code-%E2%89%A5_2.1.358-d97757)](docs/install.md)
+
 A Claude Code mod that adds a `Code` tool: persistent Python and TypeScript that can call Claude Code's own tools, so data stays in variables instead of in the model's context.
 
 <picture>
@@ -32,24 +37,27 @@ In our small test, `Code` showed no saving in total tokens, cost, time or accura
 
 | | Code Mode (experimental, built in) | code-tool (this mod) |
 | --- | --- | --- |
-| Setup | An environment variable | A local folder, plus Python and Bun |
+| Setup | An environment variable | A plugin, plus Python and Bun |
 | Languages | JavaScript | Python, TypeScript, JavaScript |
 | Project packages | Not documented | uv environment and `node_modules` |
 | Sandbox | Shell commands only | The interpreter too, when `sandbox` is on |
 | Auto mode | Reviews each script | Checks each tool call too. [Has a date risk](docs/permissions.md#auto-mode-and-february-16-2027) |
 | Background work | Up to 2 hours, auto or bypass mode | 1 hour by default, any mode |
 | Subagents | Yes | Foreground only |
-| Support | Anthropic | Third party, tested on macOS only |
+| Support | Anthropic | Third party. Tests run on macOS and Linux |
 
 Code Mode cells come from its documentation. We did not run it. [Full comparison](docs/code-mode.md).
 
 ## Quick start
 
-You need Claude Code 2.1.358 or later, [uv](https://docs.astral.sh/uv/) (or `python3`) and, for TypeScript, [Bun](https://bun.sh). Get a copy of this folder, then run:
+You need Claude Code 2.1.358 or later, [uv](https://docs.astral.sh/uv/) (or `python3`) and, for TypeScript, [Bun](https://bun.sh).
 
 ```sh
-claude --plugin-dir <path-to>/code-tool
+claude plugin marketplace add alexei-led/code-tool
+claude plugin install code-tool@alexei-led-code-tool
 ```
+
+Start a new session and type `/code-tool`: a pane opens.
 
 > [!WARNING]
 > Without a [sandbox](docs/permissions.md), permission rules do not see what plain code does: a `Read` deny rule does not stop `open()`.

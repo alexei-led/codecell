@@ -1,0 +1,82 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Signed annotated tag on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ref="repos/$GITHUB_REPOSITORY/git/ref/tags/$GITHUB_REF_NAME"
+          read -r type sha < <(gh api "$ref" --jq '"\(.object.type) \(.object.sha)"')
+          [ "$type" = tag ] || { echo "::error::the tag must be annotated and signed"; exit 1; }
+          verified=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$sha" --jq .verification.verified)
+          [ "$verified" = true ] || { echo "::error::the tag signature is not verified"; exit 1; }
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main ||
+            { echo "::error::the tag is not on main"; exit 1; }
+      - name: Tag, manifest and changelog agree
+        run: python3 scripts/release.py notes "$GITHUB_REF_NAME"
+
+  gates:
+    needs: verify
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    needs: gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build archive and notes
+        run: |
+          mkdir dist
+          python3 scripts/release.py notes "$GITHUB_REF_NAME" > "$RUNNER_TEMP/notes.md"
+          name=$(jq -r .name .claude-plugin/plugin.json)
+          git archive --format=zip -o "dist/$name-$GITHUB_REF_NAME.zip" HEAD
+          cd dist && sha256sum ./*.zip > SHA256SUMS
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/*.zip
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 ||
+            gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "$GITHUB_REF_NAME" \
+              --notes-file "$RUNNER_TEMP/notes.md"
+      # The marketplace entry installs from `stable`, so users move only after the gates passed.
+      - name: Move the stable branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          refs="repos/$GITHUB_REPOSITORY/git/refs"
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/stable" >/dev/null 2>&1; then
+            gh api -X PATCH "$refs/heads/stable" -f sha="$GITHUB_SHA" -F force=false
+          else
+            gh api -X POST "$refs" -f ref=refs/heads/stable -f sha="$GITHUB_SHA"
+          fi

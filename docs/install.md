@@ -9,13 +9,20 @@
 | Python | Python code | 3.9.6 and 3.13 ran in tests | only if uv finds none and you have no `python3` |
 | [Bun](https://bun.sh) | TypeScript and JavaScript | tested with 1.5.0 | `brew install oven-sh/bun/bun`, or `curl -fsSL https://bun.com/install \| bash` |
 
-Without uv, the mod uses the active virtual environment, `.venv`, or `python3`. Without Bun, only Python works. The mod was tested on macOS only.
+Without uv, the mod uses the active virtual environment, `.venv`, or `python3`. Without Bun, only Python works. The tests run on macOS and Linux. Windows is not supported.
 
-Development also needs `shellcheck`, and `rsvg-convert` for screenshots. See [Development](development.md).
+To work on the mod, see [Development](development.md).
 
-## Load the mod
+## Install from the marketplace
 
-The mod is not in a marketplace. Get a copy of the folder, then load it.
+```sh
+claude plugin marketplace add alexei-led/code-tool
+claude plugin install code-tool@alexei-led-code-tool
+```
+
+This installs the latest release. Claude Code does not update plugins of other marketplaces by itself: turn it on in `/plugin`, tab Marketplaces.
+
+## Load a local copy
 
 For one session:
 
@@ -41,8 +48,8 @@ The path must be absolute or start with `~`. Separate several folders with `:`. 
 
 | Task | Do this |
 | --- | --- |
-| Update | Change the files in the folder (for a git clone, `git pull`). An interactive session reloads the mod. Variables are lost. |
-| Uninstall | Remove `--plugin-dir` or `CLAUDE_CODE_PLUGIN_DIRS`. Then delete `~/.claude/plugins/data/code-tool-inline` (usage records) and the `pluginConfigs` entry, if you made one. |
+| Update | `claude plugin update code-tool@alexei-led-code-tool`. For a local copy, change the files: an interactive session reloads the mod, and variables are lost. |
+| Uninstall | `claude plugin uninstall code-tool@alexei-led-code-tool`. For a local copy, remove `--plugin-dir` or `CLAUDE_CODE_PLUGIN_DIRS`, delete `~/.claude/plugins/data/code-tool-inline` (usage records) and the `pluginConfigs` entry, if you made one. |
 
 ## Configure
 

@@ -4,4 +4,4 @@ target-version = "py310"
 
 [lint]
 allowed-confusables = ["❯"]  # the prompt sign in captured screens
-select = ["E", "F", "W", "I", "UP", "B", "SIM", "PTH", "RUF"]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "PTH", "RUF", "PLE"]

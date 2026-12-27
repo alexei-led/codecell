@@ -1,0 +1,58 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    "helpers:pinGitHubActionDigests",
+    "customManagers:biomeVersions",
+    ":semanticCommitsDisabled"
+  ],
+  "schedule": [
+    "before 6am on monday"
+  ],
+  "minimumReleaseAge": "3 days",
+  "pep723": {
+    "managerFilePatterns": [
+      "/^(scripts|tests)/.+\\.py$/"
+    ]
+  },
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "npm tools run by bunx in the Makefile",
+      "managerFilePatterns": [
+        "/^Makefile$/"
+      ],
+      "matchStrings": [
+        "bunx (?:--package )?(?<depName>(?:@[\\w.-]+/)?[\\w.-]+)@(?<currentValue>\\d[\\w.]*)"
+      ],
+      "datasourceTemplate": "npm"
+    },
+    {
+      "customType": "regex",
+      "description": "PyPI tools run by uvx in the Makefile",
+      "managerFilePatterns": [
+        "/^Makefile$/"
+      ],
+      "matchStrings": [
+        "uvx (?:--from )?(?<depName>[A-Za-z][\\w-]*)(?:@|==)(?<currentValue>\\d[\\w.]*)"
+      ],
+      "datasourceTemplate": "pypi"
+    }
+  ],
+  "packageRules": [
+    {
+      "matchManagers": [
+        "github-actions",
+        "pep723",
+        "custom.regex"
+      ],
+      "groupName": "tools and actions",
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest",
+        "pinDigest"
+      ]
+    }
+  ]
+}

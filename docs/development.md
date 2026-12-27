@@ -17,12 +17,23 @@
 
 | Target | Does |
 | --- | --- |
-| `make check` | Biome, Ruff, ShellCheck, `tsc`, `claude plugin validate`. Under 2 s when warm |
+| `make check` | Biome, Ruff, ty, ShellCheck, `tsc`, `claude plugin validate`, links in the docs, workflows. Under 3 s when warm |
 | `make fix` | Format and apply safe fixes |
 | `make test` | The mod against Claude Code's engine, then both interpreters over their pipes |
 | `make all` | `check` and `test` |
 
-You need `bun`, `uv`, `shellcheck` and `claude`. `make` gets Biome, TypeScript, Ruff and pytest at pinned versions. The type check needs `.claude-plugin/types/`, which Claude Code writes when it loads the mod.
+You need `bun`, `uv` and `claude`. `make` gets the other tools at pinned versions, and Renovate updates the pins. The type check uses `.claude-plugin/types/`, which Claude Code writes when it loads the mod. Without it, `scripts/types.sh` gets the types that Anthropic publishes.
+
+## Release
+
+The version is in `.claude-plugin/plugin.json` and nowhere else.
+
+1. On a branch, run `python3 scripts/release.py prepare X.Y.Z`. It sets the version and dates the `Unreleased` section of the changelog.
+2. Merge the pull request.
+3. Tag the merge commit and push the tag: `git tag -s vX.Y.Z -m vX.Y.Z <commit>`, then `git push origin vX.Y.Z`.
+4. Approve the `release` environment when the checks pass.
+
+The workflow makes the GitHub release with an attested archive, then moves the `stable` branch. The marketplace installs from `stable`, so nobody gets a version before its checks passed.
 
 ## Usage records
 
