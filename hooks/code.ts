@@ -4,7 +4,7 @@ import { startJob } from './background'
 import { emptyTally } from './bridge'
 import { runCell } from './cell'
 import type { Job } from './jobs'
-import { describe, type Kernel, readSandbox } from './kernel'
+import { describe, type Kernel, lastWords, readSandbox } from './kernel'
 import { type Limits, limitFor } from './limits'
 import { keep, publish, setRunning } from './live'
 import { acquire, drop, keyOf, LANGUAGES, takeLost } from './pool'
@@ -204,7 +204,7 @@ export async function runCode(
         : `The ${language} process ended, and its`
 
       return {
-        deny: `${why} variables are lost. The next call starts a new one. ${kernel.errors}`.trim(),
+        deny: `${why} variables are lost. The next call starts a new one. ${lastWords(kernel)}`.trim(),
       }
     }
 

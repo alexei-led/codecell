@@ -131,6 +131,15 @@ export async function openKernel(
   }
 }
 
+/** Why the kernel ended, as far as it said. python.py's last timer lists every thread. */
+export function lastWords({ errors }: Kernel) {
+  const [at] = /"<cell \d+>", line \d+/.exec(errors) ?? []
+
+  return errors.includes('(most recent call first)') && at
+    ? `The code blocked Python past its time limit, at ${at}.`
+    : errors.trim()
+}
+
 export async function closeKernel($: EngineInterface, kernel: Kernel) {
   await $.process.close({ token: kernel.token }).catch(() => {})
 }
