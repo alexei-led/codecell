@@ -2,3 +2,6 @@
 .claude-plugin/types/
 __pycache__/
 node_modules/
+# revmux keeps its review archive here; a project profile would be versioned.
+.revmux/*
+!.revmux/profile.md
