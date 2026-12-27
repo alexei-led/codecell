@@ -1,0 +1,227 @@
+"""Persistent Python kernel for the code-tool mod.
+
+Speaks JSON lines on the original stdin and stdout. Cells run in the main thread and
+share one namespace; whatever they or their child processes print is captured at the
+file descriptor.
+
+mod -> kernel  {"type": "exec", "id", "code", "timeout"} | {"type": "interrupt"}
+               {"type": "result", "id", "text", "data"} | {"type": "result", "id", "error"}
+kernel -> mod  {"type": "call", "id", "tool", "input"}
+               {"type": "done", "id", "output", "ok"}
+"""
+
+import ast
+import itertools
+import json
+import linecache
+import os
+import queue
+import signal
+import sys
+import tempfile
+import threading
+import time
+import traceback
+import types
+
+OUTPUT_LIMIT = 30_000  # characters returned to the model per cell
+KILL_GRACE = 5  # seconds a cell gets to unwind after an interrupt
+
+_requests = os.fdopen(os.dup(0), encoding="utf-8")
+_replies = os.fdopen(os.dup(1), "w", encoding="utf-8")
+_reply_lock = threading.Lock()
+
+
+def _send(message):
+    line = json.dumps(message, default=str)
+    with _reply_lock:
+        _replies.write(line + "\n")
+        _replies.flush()
+
+
+# ---- output capture ----
+
+_capture = tempfile.TemporaryFile(buffering=0)
+
+
+def _redirect_standard_streams():
+    # O_APPEND keeps parent and child writes in order and survives truncation.
+    import fcntl
+
+    fd = _capture.fileno()
+    fcntl.fcntl(fd, fcntl.F_SETFL, fcntl.fcntl(fd, fcntl.F_GETFL) | os.O_APPEND)
+    os.dup2(os.open(os.devnull, os.O_RDONLY), 0)
+    os.dup2(fd, 1)
+    os.dup2(fd, 2)
+
+
+def _take_output():
+    sys.stdout.flush()
+    sys.stderr.flush()
+    fd = _capture.fileno()
+    size = os.fstat(fd).st_size
+    if size <= OUTPUT_LIMIT:
+        text = os.pread(fd, size, 0).decode("utf-8", "replace")
+    else:
+        half = OUTPUT_LIMIT // 2
+        head = os.pread(fd, half, 0).decode("utf-8", "replace")
+        tail = os.pread(fd, half, size - half).decode("utf-8", "replace")
+        text = f"{head}\n... [{size - 2 * half} bytes cut; print less] ...\n{tail}"
+    os.ftruncate(fd, 0)
+    return text
+
+
+# ---- tools ----
+
+
+class ToolError(Exception):
+    """A Claude Code tool call was refused or failed."""
+
+
+class ToolResult(str):
+    """What the model would read, as a str; `.data` is the tool's structured result."""
+
+    data = None
+
+
+_calls = {}
+_call_ids = itertools.count(1)
+
+
+def tool(name, /, **arguments):
+    """Call a Claude Code tool under the session's permission rules."""
+    if _cell is None:
+        raise ToolError("tools can only be called while a cell is running")
+    call_id = next(_call_ids)
+    answer = queue.SimpleQueue()
+    _calls[call_id] = answer
+    try:
+        _send({"type": "call", "id": call_id, "tool": name, "input": arguments})
+        reply = answer.get()
+    finally:
+        _calls.pop(call_id, None)
+    if reply.get("error") is not None:
+        raise ToolError(f"{name}: {reply['error']}")
+    result = ToolResult(reply.get("text") or "")
+    result.data = reply.get("data")
+    return result
+
+
+def bash(command, **arguments):
+    """Run a command through Claude Code's Bash tool."""
+    return tool("Bash", command=command, **arguments)
+
+
+# ---- cells ----
+
+
+class _Cell:
+    def __init__(self, request):
+        self.id = request["id"]
+        self.code = request["code"]
+        self.timeout = request["timeout"]
+        self.stopped_by = None
+        self.done = threading.Event()
+
+
+_cells = queue.SimpleQueue()
+_cell = None
+_main_thread = threading.get_ident()
+
+_main = types.ModuleType("__main__")
+_main.__dict__.update(tool=tool, bash=bash, ToolError=ToolError)
+sys.modules["__main__"] = _main
+
+
+def _execute(code, name):
+    linecache.cache[name] = (len(code), None, code.splitlines(True), name)
+    tree = ast.parse(code, name)
+    last = tree.body.pop() if tree.body and isinstance(tree.body[-1], ast.Expr) else None
+    exec(compile(tree, name, "exec"), _main.__dict__)
+    if last is not None:
+        value = eval(compile(ast.Expression(last.value), name, "eval"), _main.__dict__)
+        if value is not None:
+            print(repr(value))
+
+
+def _run(cell):
+    try:
+        _execute(cell.code, f"<cell {cell.id}>")
+        return True
+    except SystemExit as exit_:
+        return exit_.code in (None, 0)
+    except KeyboardInterrupt:
+        print(f"Stopped: {cell.stopped_by or 'interrupted'}. Variables are kept.")
+    except BaseException as error:
+        report = traceback.TracebackException.from_exception(error)
+        frames = [frame for frame in report.stack if frame.filename != __file__]
+        report.stack = traceback.StackSummary.from_list(frames)
+        print("".join(report.format()), end="")
+    return False
+
+
+def _finish(cell, ok):
+    _send({"type": "done", "id": cell.id, "output": _take_output(), "ok": ok})
+
+
+def _stop(cell, reason):
+    cell.stopped_by = cell.stopped_by or reason
+    signal.pthread_kill(_main_thread, signal.SIGINT)
+    if not cell.done.wait(KILL_GRACE):
+        print(f"Stopped: {reason}. The code ignored the interrupt, so the kernel restarts and variables are lost.")
+        _finish(cell, False)
+        os._exit(1)
+
+
+def _on_interrupt(_signal, _frame):
+    if _cell is not None and not _cell.done.is_set():
+        raise KeyboardInterrupt
+
+
+def _watch(cell):
+    """Stop the cell at its time limit; time spent waiting on tools does not count."""
+    used, last = 0.0, time.monotonic()
+    while not cell.done.wait(0.1):
+        now = time.monotonic()
+        if not _calls:
+            used += now - last
+        last = now
+        if used > cell.timeout:
+            _stop(cell, f"time limit of {cell.timeout:g} s")
+            return
+
+
+def _read_requests():
+    for line in _requests:
+        request = json.loads(line)
+        if request["type"] == "exec":
+            _cells.put(_Cell(request))
+        elif request["type"] == "result":
+            if answer := _calls.get(request["id"]):
+                answer.put(request)
+        elif request["type"] == "interrupt" and (cell := _cell):
+            threading.Thread(target=_stop, args=(cell, "interrupted"), daemon=True).start()
+    os._exit(0)  # the mod is gone
+
+
+def main():
+    global _cell
+    _redirect_standard_streams()
+    signal.signal(signal.SIGINT, _on_interrupt)
+    sys.path[0] = ""  # import the project's modules, not the kernel's folder
+    threading.Thread(target=_read_requests, daemon=True).start()
+    while True:
+        cell = _cells.get()
+        _cell = cell
+        threading.Thread(target=_watch, args=(cell,), daemon=True).start()
+        ok = False
+        try:
+            ok = _run(cell)
+        except KeyboardInterrupt:  # landed between the cell's end and `done`
+            pass
+        cell.done.set()
+        _cell = None
+        _finish(cell, ok)
+
+
+main()
