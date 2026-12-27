@@ -30,7 +30,7 @@ You need `bun`, `uv` and `claude`. `make` gets the other tools at pinned version
 
 The version is in `.claude-plugin/plugin.json` and nowhere else.
 
-1. On a branch, run `python3 scripts/release.py prepare X.Y.Z`. It sets the version and dates the `Unreleased` section of the changelog.
+1. On a branch, run `python3 scripts/release.py prepare X.Y.Z`. It sets the version and dates the `Unreleased` section of the changelog. It refuses when nothing that users run has changed since the last tag.
 2. Merge the pull request.
 3. Tag the merge commit and push the tag: `git tag -s vX.Y.Z -m vX.Y.Z <commit>`, then `git push origin vX.Y.Z`.
 4. Approve the `release` environment when the checks pass.
