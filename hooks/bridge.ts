@@ -16,6 +16,14 @@ declare module 'claude-code' {
   }
 }
 
+/** The call in a few words, for the user: the tool and what it is about. */
+function brief(tool: string, input: Record<string, unknown>) {
+  const about = String(input.command ?? input.file_path ?? input.path ?? '')
+  const word = tool === 'Bash' ? about.trim().split(/\s+/)[0] : about.split('/').at(-1)
+
+  return word ? `${tool} ${word.slice(0, 30)}` : tool
+}
+
 export type ToolReply = { text?: string; data?: unknown } | { error: string }
 
 // Not a tool's own arguments: `consent` would speak for the user.
@@ -34,21 +42,32 @@ export async function runTool(
   const reserved = RESERVED.filter(key => key in input)
 
   if (tool === TOOL) return { error: 'a cell cannot start another cell' }
-  if (tool === '@jobs') return { data: listJobs() }
-  if (tool === '@stop') {
-    const text = await stopJob($, input.id)
-
-    return text ? { text } : { error: `no job ${input.id} is running` }
-  }
+  if (tool === '@jobs')
+    return {
+      data: listJobs().map(({ startedAt, ...job }) => ({
+        ...job,
+        seconds: Math.round((Date.now() - startedAt) / 1000),
+      })),
+    }
+  if (tool === '@stop')
+    return (await stopJob($, String(input.id)))
+      ? { text: `stopping ${input.id}; a message brings its output` }
+      : { error: `no job ${input.id} is running` }
   if (reserved.length > 0)
     return { error: `not an argument of the tool: ${reserved.join(', ')}` }
 
   const startedAt = Date.now()
+
+  tally.last = brief(tool, input)
+  tally.calls[tool] = (tally.calls[tool] ?? 0) + 1
+
   const ran = await $.agent.call({ tool, input, agentId }, { signal })
 
   tally.ms += Date.now() - startedAt
-  tally.calls[tool] = (tally.calls[tool] ?? 0) + 1
-  if (ran.deny !== undefined) return { error: ran.deny }
+  if (ran.deny !== undefined) {
+    if (!signal.aborted) tally.refused = brief(tool, input)
+    return { error: ran.deny }
+  }
   if (ran.isError) return { error: ran.text ?? 'the tool failed' }
   tally.chars += ran.text?.length ?? 0
   return { text: ran.text, data: ran.result }

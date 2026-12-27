@@ -2,8 +2,14 @@ import type { Child, EngineInterface, PluginOptions } from 'claude-code'
 
 export type Language = 'python' | 'ts'
 
-/** What a cell's own tool calls came to. */
-export type Tally = { calls: Record<string, number>; chars: number; ms: number }
+/** What a cell's own tool calls came to. The names stay in memory. */
+export type Tally = {
+  calls: Record<string, number>
+  chars: number
+  ms: number
+  last?: string
+  refused?: string
+}
 
 export type Kernel = {
   token: Child
@@ -12,14 +18,16 @@ export type Kernel = {
   cells: number
   isBusy: boolean
   isSandboxed: boolean
-  /** Stopping a TypeScript cell takes its variables; the model has yet to hear. */
-  hasLostState?: boolean
+  isStoppedByUser?: boolean
   agentId?: string
   /** A background job's output file. */
   output?: string
   tally: Tally
-  settling?: Promise<boolean>
+  settling?: Promise<Settled>
 }
+
+/** Whether a stopped cell's kernel lives, and still has its variables. */
+export type Settled = 'kept' | 'lost' | 'gone'
 
 export type ToolRequest = {
   type: 'call'
@@ -143,18 +151,20 @@ export async function receive(
   }
 }
 
-async function stopCell($: EngineInterface, kernel: Kernel) {
+async function stopCell(
+  $: EngineInterface,
+  kernel: Kernel,
+): Promise<Settled> {
   try {
     await send($, kernel, { type: 'interrupt' })
     for (;;) {
       const message = await receive($, kernel)
 
-      if (message === undefined) return false
+      if (message === undefined) return 'gone'
       if (message.type === 'done') {
         if (message.id < kernel.cells) continue
         kernel.isBusy = false
-        kernel.hasLostState = message.output.includes('Variables are lost.')
-        return true
+        return message.output.includes('Variables are lost.') ? 'lost' : 'kept'
       }
       await send($, kernel, {
         type: 'result',
@@ -163,19 +173,19 @@ async function stopCell($: EngineInterface, kernel: Kernel) {
       })
     }
   } catch {
-    return false
+    return 'gone'
   }
 }
 
 /**
- * Stops the cell an abort left running. False when the kernel is gone. The
- * aborted call cannot do this: its own `$` calls reject.
+ * Stops the cell an abort left running. The aborted call cannot do this: its
+ * own `$` calls reject.
  */
 export async function settle($: EngineInterface, kernel: Kernel) {
   kernel.settling ??= stopCell($, kernel)
 
-  const isAlive = await kernel.settling
+  const settled = await kernel.settling
 
   kernel.settling = undefined
-  return isAlive
+  return settled
 }

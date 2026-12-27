@@ -30,6 +30,23 @@ claude --plugin-dir /path/to/code-tool
 - Esc and the time limit stop the code. Python keeps its variables. TypeScript loses them, because Bun cannot interrupt running code.
 - Background runs use a fresh interpreter, survive Esc, and end with the session or a reload of the mod. Subagents cannot start them.
 
+## What you see
+
+- **Under each result**, one dim line: `py · 0.8 s · 2 calls · 38k chars stayed in the code`. A call that runs longer than three seconds shows its time and its latest tool call.
+- **Under the prompt**, nothing while all is normal. An entry appears for a call longer than three seconds (`py 00:42`), a background run (`1 job 02:10`), something refused or failed (`refused: Bash rm`, until your next prompt) and always for `no sandbox`.
+- **`/code-tool`** opens a pane, also while Claude works: what runs, this session's numbers, the last calls and the settings.
+
+| Key in the pane | |
+| --- | --- |
+| `s` | stop the running call |
+| `1`-`9` | stop that background run |
+| `r` | reset the idle interpreters, after a question |
+| `esc` | close |
+
+Stopping a background run from the pane starts no turn. Claude reads that you stopped it with your next prompt.
+
+"Stayed in the code" counts what tool calls returned to the code instead of to the model. It is the most the tool can have saved, not a measured saving.
+
 ## Permissions
 
 - **Sandbox:** the code follows the folder's `sandbox` setting, as Bash does. On but unavailable, it does not start.

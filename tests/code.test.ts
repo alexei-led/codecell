@@ -1,51 +1,8 @@
-import type { EngineInterface, On } from 'claude-code'
-import { type Engine, expect, test } from 'claude-code/testing'
+import type { EngineInterface } from 'claude-code'
+import { expect, test } from 'claude-code/testing'
 import { readSandbox } from '../hooks/kernel'
 import { steer } from '../hooks/steer'
-
-const TOOL = 'Code'
-
-/** A kernel that makes one tool call and prints the reply it gets. */
-function fakeKernel(on: On, tool: string, input: Record<string, unknown>) {
-  const sandbox = { enabled: true }
-  const opened: ('in sandbox' | 'free')[] = []
-  const timeouts: number[] = []
-  const lines: string[] = []
-  let wake = () => {}
-
-  on('settings.read', () => ({ value: { sandbox: { ...sandbox } } }))
-  on('process.hookEnv', () => ({ value: { CLAUDE_PLUGIN_ROOT: '/mod' } }))
-  on('process.open', (_, e) => {
-    opened.push(e.sandbox ? 'in sandbox' : 'free')
-    lines.push(JSON.stringify({ type: 'ready' }))
-    return { value: {} }
-  })
-  on('process.close', () => ({ value: undefined }))
-  on('process.send', (_, e) => {
-    const message = JSON.parse('text' in e ? String(e.text) : '')
-    const output = message.error ?? message.text
-
-    if (message.type === 'exec') timeouts.push(message.timeout)
-    lines.push(
-      JSON.stringify(
-        message.type === 'exec'
-          ? { type: 'call', id: message.id, tool, input }
-          : { type: 'done', id: message.id, ok: true, output },
-      ),
-    )
-    wake()
-    return { value: undefined }
-  })
-  on('process.read', async () => {
-    while (lines.length === 0) await new Promise<void>(done => (wake = done))
-    return { value: { stream: 'stdout', text: `${lines.shift()}\n` } }
-  })
-
-  return { sandbox, opened, timeouts }
-}
-
-const runCell = ($: Engine, input: { timeout?: number; background?: boolean } = {}) =>
-  $.tool.run({ tool: TOOL, tool_use_id: 't1', code: 'x', ...input })
+import { fakeKernel, runCell } from './fake-kernel'
 
 // $.tool.call would skip deny rules, the dialog and auto mode's classifier.
 test("a call from Python is the agent's own, and a refusal holds", async ($, on) => {

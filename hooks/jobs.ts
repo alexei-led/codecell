@@ -1,5 +1,8 @@
 import type { EngineInterface } from 'claude-code'
+import type { View } from '../types'
 import { type Kernel, type Language, send } from './kernel'
+
+const TITLE = 60
 
 export type Job = {
   id: string
@@ -21,20 +24,25 @@ export function addJob(job: Omit<Job, 'id'>): Job {
 
 export const removeJob = (job: Job) => running.delete(job.id)
 
-export const listJobs = () =>
+export const listJobs = (): View['jobs'] =>
   [...running.values()].map(({ id, kernel, language, code, startedAt }) => ({
     id,
     language,
-    seconds: Math.round((Date.now() - startedAt) / 1000),
+    startedAt,
+    title: (code.trim().split('\n')[0] ?? '').slice(0, TITLE),
     output: kernel.output,
-    code: code.length > 200 ? `${code.slice(0, 200)}…` : code,
   }))
 
-/** Interrupts a job. Its message still comes, with the output so far. */
-export async function stopJob($: EngineInterface, id: unknown) {
-  const job = running.get(String(id))
+/** Interrupts a job. False when none has that id. */
+export async function stopJob(
+  $: EngineInterface,
+  id: string,
+  isStoppedByUser = false,
+) {
+  const job = running.get(id)
 
-  if (!job) return undefined
+  if (!job) return false
+  job.kernel.isStoppedByUser = isStoppedByUser
   await send($, job.kernel, { type: 'interrupt' })
-  return `stopping ${job.id}; a message brings its output`
+  return true
 }

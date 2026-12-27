@@ -3,7 +3,6 @@ import { runTool, type ToolReply } from './bridge'
 import {
   describe,
   type Done,
-  emptyTally,
   type Kernel,
   receive,
   send,
@@ -41,14 +40,23 @@ export async function runCell(
   signal: AbortSignal,
 ): Promise<Done | undefined> {
   const id = ++kernel.cells
+  // A stopped cell takes the tool calls it still waits on with it.
+  const calls = new AbortController()
+  const cut = () => calls.abort()
 
-  kernel.tally = emptyTally()
-  await send($, kernel, { type: 'exec', id, ...cell })
-  for (;;) {
-    const message = await receive($, kernel)
+  signal.addEventListener('abort', cut)
+  try {
+    await send($, kernel, { type: 'exec', id, ...cell })
+    for (;;) {
+      const message = await receive($, kernel)
 
-    if (message === undefined) return undefined
-    if (message.type === 'call') void answer($, kernel, message, signal)
-    else if (message.type === 'done' && message.id === id) return message
+      if (message === undefined) return undefined
+      if (message.type === 'call')
+        void answer($, kernel, message, calls.signal)
+      else if (message.type === 'done' && message.id === id) return message
+    }
+  } finally {
+    signal.removeEventListener('abort', cut)
+    cut()
   }
 }
