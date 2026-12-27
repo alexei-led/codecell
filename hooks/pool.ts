@@ -14,7 +14,10 @@ export const LANGUAGES: Language[] = ['python', 'ts']
 // One kernel per language for the main loop and for each subagent.
 const kernels = new Map<string, Kernel>()
 // Why a kernel's variables are gone, until the model has been told.
-const lostState = new Map<string, 'restarted' | 'reset by the user'>()
+const lostState = new Map<
+  string,
+  'restarted' | 'restarted in the new project folder' | 'reset by the user'
+>()
 
 export const keyOf = (agentId: string | undefined, language: Language) =>
   `${agentId ?? 'main'} ${language}`
@@ -57,15 +60,19 @@ export async function acquire(
   await settleCell($, key)
 
   let kernel = kernels.get(key)
+  // A /cd or a worktree moves it. The code would go on in the old folder.
+  const root = await $.session.root()
+  const isMoved = kernel !== undefined && kernel.root !== root
 
   // Or the user changed the sandbox settings since it started.
-  if (kernel && (reset || kernel.sandbox !== sandbox)) {
+  if (kernel && (reset || isMoved || kernel.sandbox !== sandbox)) {
     await drop($, key)
     kernel = undefined
-    if (!reset) lostState.set(key, 'restarted')
+    if (!reset)
+      lostState.set(key, isMoved ? 'restarted in the new project folder' : 'restarted')
   }
   if (!kernel) {
-    kernel = await openKernel($, options, { language, sandbox, agentId })
+    kernel = await openKernel($, options, { language, sandbox, root, agentId })
     kernels.set(key, kernel)
   }
   return kernel

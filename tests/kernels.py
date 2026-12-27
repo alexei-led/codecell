@@ -317,7 +317,10 @@ SCENARIOS = {
     },
     "a cell's own messages are not the protocol": {
         "ts": [
-            Cell("postMessage(null); postMessage({ progress: 1 }); await Bun.sleep(20); 1", "1\n"),
+            Cell(
+                "[null, { progress: 1 }, { type: 'done', ok: true }].map(m => postMessage(m)); await Bun.sleep(20); 1",
+                "1\n",
+            ),
             Cell(
                 "postMessage({}); await Bun.sleep(50); while (true) {}",
                 ok=False,

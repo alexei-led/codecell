@@ -96,7 +96,7 @@ function keepTempFolder() {
 }
 
 worker.onmessage = ({ data }) => {
-  if (data?.type === 'done') return finish(data.ok)
+  if (data?.type === 'done' && data.id === cell?.id) return finish(data.ok)
   if (data?.type !== 'call') return // a cell's own postMessage
   waiting.add(data.id)
   send(data)

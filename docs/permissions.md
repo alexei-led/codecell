@@ -33,7 +33,7 @@ Before you decide, know this:
 - `Code` asks for permission in a sandbox too. `autoAllowBashIfSandboxed` is for Bash only.
 - On: the interpreter is sandboxed. Writes outside the working folder and most network access fail. Use `bash()` for such a step.
 - On but not available: the interpreter does not start.
-- Off (the default): nothing limits plain code. The `/codecell` pane shows `sandbox off`, and the tool description tells Claude not to use plain code to get what a rule denies. This is an instruction, not a control.
+- Off (the default): nothing limits plain code. The `/codecell` pane shows `sandbox off`. The tool description tells Claude not to use plain code to get what a rule denies. This is an instruction, not a control.
 
 If you turn the sandbox on or off or change its settings, the next call restarts the interpreter. Two things keep the old limits: a background job that already runs, and an interpreter after a change of `permissions` rules. Stop the job, or reset the interpreter, in `/codecell`.
 

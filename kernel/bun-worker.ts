@@ -116,5 +116,5 @@ self.addEventListener('message', async ({ data }: MessageEvent) => {
   }
   isRunning = false
   await new Promise<void>(resolve => process.stdout.write('', () => resolve()))
-  postMessage({ type: 'done', ok })
+  postMessage({ type: 'done', id: data.id, ok })
 })

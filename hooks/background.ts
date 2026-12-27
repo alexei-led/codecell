@@ -12,6 +12,8 @@ import { inner, outcomeOf, record, save, type Usage } from './usage'
 // The main conversation's turn. A job's message goes into one that runs, and after
 // an Esc the engine takes no message until the user's next prompt.
 let turn: 'running' | 'ended' | 'aborted' = 'ended'
+// Counts up when the process goes on with another one. A job's end is for its own.
+let conversation = 0
 
 export function setTurn(state: typeof turn) {
   turn = state
@@ -56,6 +58,7 @@ async function finishJob(
   usage: Partial<Usage>,
 ) {
   const { kernel, code, title, callId } = job
+  const own = conversation
   const tally = emptyTally()
   const done = await runCell(
     $,
@@ -64,10 +67,6 @@ async function finishJob(
     tally,
     new AbortController().signal,
   )
-
-  // Dropped with its conversation.
-  if (!removeJob(job)) return
-
   const runMs = Date.now() - job.startedAt
   const outcome = outcomeOf(done, kernel)
   const output = done?.output.trimEnd() || lastWords(kernel) || 'No output came through.'
@@ -86,7 +85,9 @@ async function finishJob(
     ...inner(tally),
   }
 
+  removeJob(job)
   await closeKernel($, kernel)
+  if (conversation !== own) return
   record(ended)
   await keep($, ended, {
     id: callId,
@@ -99,11 +100,12 @@ async function finishJob(
   await save($)
   await publish($)
   $.ui.toast(`${job.id} ${ENDINGS[outcome] ?? 'finished'} after ${clock(runMs)}`)
-  await deliver($, job, end, output)
+  if (conversation === own) await deliver($, job, end, output)
 }
 
 /** Ends the jobs of a conversation that is over. The next one did not start them. */
 export async function dropJobs($: EngineInterface) {
+  conversation++
   await Promise.all(takeJobs().map(({ kernel }) => closeKernel($, kernel)))
 }
 
@@ -113,10 +115,12 @@ export async function reportLost($: EngineInterface, jobs: View['jobs']) {
 
   const names = jobs.map(({ id, title }) => `${id} (${title})`).join(', ')
 
-  await tell(
+  const isTold = await tell(
     $,
     `The background ${TOOL} runs ${names} ended without output, because the mod was reloaded or the session was closed. Start them again if you need them.`,
   )
+
+  if (!isTold) $.ui.toast(`A reload ended ${names}. Claude was not told.`)
 }
 
 type Start = Omit<Job, 'id' | 'kernel'> & {
@@ -133,7 +137,8 @@ export async function startJob(
   { timeout, sandbox, usage, ...call }: Start,
 ) {
   const { language } = call
-  const kernel = await openKernel($, options, { language, sandbox, isJob: true })
+  const root = await $.session.root()
+  const kernel = await openKernel($, options, { language, sandbox, root, isJob: true })
   const job = addJob({ ...call, kernel })
 
   usage.language = language

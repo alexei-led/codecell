@@ -16,6 +16,7 @@ export async function until(isSo: () => boolean) {
 /** A kernel that makes one tool call and prints the reply it gets. */
 export function fakeKernel(on: On, tool: string, input: Record<string, unknown>) {
   const sandbox = { enabled: true }
+  const session = { root: '/project' }
   const call = { tool, input }
   // `fails`: the process does not start. `dies`: it exits under a cell.
   // `loses`: a cell's end takes the variables with it. `hangs`: no answer to a stop.
@@ -40,6 +41,7 @@ export function fakeKernel(on: On, tool: string, input: Record<string, unknown>)
   on('turn.complete', () => ({ text: '' }))
   on('session.start', () => ({ cwd: '/' }))
   on('session.end', () => ({ sessionId: 's1' }))
+  on('session.root', () => ({ value: session.root }))
   on('settings.read', () => ({ value: { sandbox: { ...sandbox } } }))
   on('process.hookEnv', () => ({ value: { CLAUDE_PLUGIN_ROOT: '/mod' } }))
   on('process.open', (_, e) => {
@@ -103,7 +105,7 @@ export function fakeKernel(on: On, tool: string, input: Record<string, unknown>)
     return { value: piece }
   })
 
-  return { sandbox, call, process, opened, timeouts, clock }
+  return { sandbox, session, call, process, opened, timeouts, clock }
 }
 
 /** The usage records the mod appends, as the lines it writes. */

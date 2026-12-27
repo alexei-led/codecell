@@ -100,6 +100,20 @@ test('an interpreter has the sandbox settings of its call, also when they change
   expect(opened).toEqual(['free', 'in sandbox', 'in sandbox', 'free'])
 })
 
+// A cell's bash() runs in the new folder, so its open() must not stay in the old one.
+test('an interpreter does not stay in a folder that the session left', async ($, on) => {
+  const { session, opened } = fakeKernel(on, 'Bash', { command: 'ls' })
+
+  on('agent.call', () => ({ value: { result: {}, text: 'ran' } }))
+  await runCell($)
+  await runCell($)
+  expect(opened.length).toBe(1)
+
+  session.root = '/project.worktrees/fix'
+  expect((await runCell($)).result).toMatch(/restarted in the new project folder.*\nran$/)
+  expect(opened.length).toBe(2)
+})
+
 test('the time limit is the default, or what is asked up to the most', async ($, on) => {
   const { timeouts } = fakeKernel(on, 'Bash', { command: 'ls' })
 
@@ -151,8 +165,7 @@ test('a background run returns at once and its output comes as a message', async
 // Without the flag the engine runs an added tool unasked. A project's settings can
 // turn the sandbox on, so that is no reason to leave it out.
 test('Code asks for permission, in a sandbox too', () => {
-  for (const isSandboxed of [false, true])
-    expect(codeTool(isSandboxed, readLimits({})).isDestructive).toBe(true)
+  expect(codeTool(readLimits({})).isDestructive).toBe(true)
 })
 
 test('only commands that code replaces are steered', () => {

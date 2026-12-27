@@ -9,6 +9,8 @@ export type Kernel = {
   isBusy: boolean
   /** The sandbox settings it started with. Undefined without a sandbox. */
   sandbox?: string
+  /** The session's project folder when it started. */
+  root: string
   isStoppedByUser?: boolean
   /** It did not answer a stop, which ended it. */
   isKilled?: boolean
@@ -66,6 +68,7 @@ export async function readSandbox($: EngineInterface) {
 type Launch = {
   language: Language
   sandbox: string | undefined
+  root: string
   isJob?: boolean
   agentId?: string
 }
@@ -92,7 +95,7 @@ async function within<T>($: EngineInterface, ms: number, work: Promise<T>) {
 export async function openKernel(
   $: EngineInterface,
   options: PluginOptions,
-  { language, sandbox, isJob, agentId }: Launch,
+  { language, sandbox, root, isJob, agentId }: Launch,
 ): Promise<Kernel> {
   const { CLAUDE_PLUGIN_ROOT } = await $.process.hookEnv()
   const folder = `${CLAUDE_PLUGIN_ROOT}/kernel`
@@ -119,6 +122,7 @@ export async function openKernel(
     cells: 0,
     isBusy: false,
     sandbox,
+    root,
     agentId,
   }
 

@@ -23,4 +23,4 @@ export function steer(command: string): Advice | undefined {
 
 export const PROMPT = `Prefer the ${TOOL} tool to Bash whenever a step takes more than one plain command: a loop, a pipeline that parses or counts, an inline script, or commands that depend on each other. Write the whole step as code in one ${TOOL} call and print only the answer.`
 
-export const BASH_NOTE = `Use this tool for a single plain command, such as git, a build or a test run. For loops, parsing, filtering, counting or several dependent commands, use ${TOOL} instead.`
+export const BASH_NOTE = `Use this tool for a single plain command, such as git, a build or a test run. For loops, parsing, filtering, counting or several dependent commands, use ${TOOL} instead, if you have that tool.`

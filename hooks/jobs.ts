@@ -23,7 +23,6 @@ export function addJob(job: Omit<Job, 'id'>): Job {
   return added
 }
 
-/** False when `takeJobs` had it. */
 export const removeJob = (job: Job) => running.delete(job.id)
 
 /** Takes all jobs off the list. */

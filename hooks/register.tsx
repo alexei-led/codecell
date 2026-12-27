@@ -32,11 +32,9 @@ export const register: Register = (on, options) => {
 
     if (listed.value === undefined) return listed
 
-    const isSandboxed = (await readSandbox($)) !== undefined
-
-    setSandbox(isSandboxed)
+    setSandbox((await readSandbox($)) !== undefined)
     await publish($)
-    return { value: [...listed.value, codeTool(isSandboxed, limits)] }
+    return { value: [...listed.value, codeTool(limits)] }
   })
 
   on('tool.call', { tool: TOOL }, ($, e, next) => callCode($, e, next)).catch(

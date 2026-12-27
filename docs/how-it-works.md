@@ -31,7 +31,7 @@ The mod adds `Code` to the tool list, so its name has no `mcp__` prefix. The mai
 | Esc or time limit | kept | lost, because Bun cannot interrupt running code |
 | Code ignores the interrupt for 5 s | lost | lost |
 | `sys.exit()` or `process.exit()` in the code | kept | lost |
-| `reset: true`, changed option or sandbox setting, mod reload, `/clear`, `/resume`, session end | lost | lost |
+| `reset: true`, changed option or sandbox setting, `/cd` or a move to a worktree, mod reload, `/clear`, `/resume`, session end | lost | lost |
 | A subagent's turn ends | lost | lost |
 
 After Esc, a time limit or a reset from the pane, the next result tells Claude that variables are lost. If an interpreter dies, the result has the end of what the code had printed.

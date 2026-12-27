@@ -102,6 +102,6 @@ A hint appears on the first and then on each fifth such command. Subagents get n
 | `python did not start: ... No Python found` | Install uv or `python3`. |
 | `ts did not start: bun: command not found` | Install Bun, or set the `bun` option to its absolute path. |
 | Prompts or `refused` for each call | `Code` needs an allow rule, your approval or the auto mode classifier, in a sandbox too. See [Permissions](permissions.md). |
-| Variables are gone | Esc in TypeScript, a reset, a changed option or sandbox setting, a reload or a process exit. See [lifetime](how-it-works.md#lifetime-of-variables). |
+| Variables are gone | Esc in TypeScript, a reset, a changed option or sandbox setting, a new project folder, a reload or a process exit. See [lifetime](how-it-works.md#lifetime-of-variables). |
 | The interpreter does not start with the sandbox on | The sandbox is not available on this machine. Fix the sandbox, or turn the setting off. |
 | Writes or network fail in code | The sandbox limits the interpreter. Use `bash()` for that step. |
