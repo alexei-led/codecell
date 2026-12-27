@@ -43,8 +43,7 @@ export async function drawPane(
   limits: Limits,
 ) {
   const { Box, Button, Text } = $.ui.resolve(e)
-  const { now, cell, jobs, idle, session, recent, isSandboxed } =
-    await readView($)
+  const { now, cell, jobs, idle, session, recent, isSandboxed } = await readView($)
   const width = Math.max(24, e.props.bodyColumns)
   const heading = (title: string) => (
     <Text dimColor>{`── ${title} `.padEnd(width - 1, '─')}</Text>
@@ -100,13 +99,19 @@ export async function drawPane(
       {idle.length > 0 && (
         <Box gap={1}>
           <Text dimColor>○ {idle.map(short).join(', ')} idle, variables kept</Text>
-          <Button key="reset" label="reset" hotkey="r" dimColor onPress={() => reset($)} />
+          <Button
+            key="reset"
+            label="reset"
+            hotkey="r"
+            dimColor
+            onPress={() => reset($)}
+          />
         </Box>
       )}
 
       {heading('this session')}
       <Text>
-        Code {session.code}  Bash {session.bash}
+        Code {session.code} Bash {session.bash}
         {total > 0 && (
           <Text dimColor>
             {'  '}(Code share {Math.round((100 * session.code) / total)}%)
@@ -118,7 +123,7 @@ export async function drawPane(
         <Text dimColor> (most it can have saved)</Text>
       </Text>
       <Text>
-        {trouble.length > 0 && <Text color="error">{trouble.join('  ')}  </Text>}
+        {trouble.length > 0 && <Text color="error">{trouble.join('  ')} </Text>}
         <Text dimColor>{Math.round(session.waitMs / 1000)} s waiting for checks</Text>
       </Text>
 
@@ -135,8 +140,8 @@ export async function drawPane(
 
       {heading('setup')}
       <Text>
-        {isSandboxed ? 'sandbox on' : <Text color="warning">no sandbox</Text>} ·
-        steering {String(options.steer)}
+        {isSandboxed ? 'sandbox on' : <Text color="warning">no sandbox</Text>} · steering{' '}
+        {String(options.steer)}
       </Text>
       <Text>
         limits {limits.timeout} s, asked {limits.maxTimeout} s, background{' '}

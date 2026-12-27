@@ -1,25 +1,68 @@
-"""Drives both kernels over their pipes, standing in for the mod: uv run tests/kernels.py"""
+# /// script
+# dependencies = ["pytest==9.2.0", "pytest-xdist==3.9.0"]
+# ///
+"""Drives both kernels over their pipes, standing in for the mod: uv run tests/kernels.py
+
+One table of behaviours, a column per language. A scenario is a list of cells run in turn.
+"""
 
 import json
-import os
 import subprocess
 import sys
-import tempfile
 import threading
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
-KERNELS = Path(__file__).parent.parent / "kernel"
-failures = 0
+import pytest
+
+KERNELS = Path(__file__).resolve().parent.parent / "kernel"
+ARGV = {
+    "py": [sys.executable, "-u", str(KERNELS / "python.py")],
+    "ts": ["sh", str(KERNELS / "bun.sh"), "bun", "--no-install", str(KERNELS / "bun.ts")],
+}
+HANG = 20  # seconds after which a silent kernel is killed, so a bug fails instead of hanging
 
 
 def ran(call):
     return {"text": f"ran {call['input']['command']}", "data": {"n": 1}}
 
 
+def refused(_call):
+    return {"error": "denied"}
+
+
+def slowly(_call):
+    time.sleep(0.8)
+    return {"text": ""}
+
+
+def echo(call):
+    return {"text": call["tool"], "data": [call["tool"]]}
+
+
+def interrupt(_call):
+    """The mod's answer to Esc: an interrupt, and no result."""
+    return None
+
+
+@dataclass
+class Cell:
+    code: str
+    out: str | None = None  # the exact output
+    has: tuple = ()
+    lacks: tuple = ()
+    ok: bool = True
+    timeout: float = 10
+    reply: object = ran
+
+
 class Kernel:
-    def __init__(self, argv, cwd=None):
-        self.process = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, cwd=cwd)
+    def __init__(self, language, cwd, job=False):
+        env = ["env", "CODE_TOOL_JOB=1"] if job else []
+        self.process = subprocess.Popen(
+            [*env, *ARGV[language]], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, cwd=cwd
+        )
         self.cells = 0
         self.ready = json.loads(self.process.stdout.readline())
 
@@ -27,111 +70,243 @@ class Kernel:
         self.process.stdin.write(json.dumps(message) + "\n")
         self.process.stdin.flush()
 
-    def run(self, code, timeout=10, interrupt_after=None, reply=ran):
-        """The cell's output and whether it succeeded."""
+    def run(self, cell):
+        """The kernel's `done` message for the cell."""
         self.cells += 1
-        self.send({"type": "exec", "id": self.cells, "code": code, "timeout": timeout})
-        if interrupt_after:
-            threading.Timer(interrupt_after, self.send, [{"type": "interrupt"}]).start()
-        for line in self.process.stdout:
-            message = json.loads(line)
-            if message["type"] == "call":
-                self.send({"type": "result", "id": message["id"], **reply(message)})
-            elif message["id"] == self.cells:
-                return message["output"], message["ok"]
-        return "EOF", None
+        self.send({"type": "exec", "id": self.cells, "code": cell.code, "timeout": cell.timeout})
+        watchdog = threading.Timer(HANG, self.process.kill)
+        watchdog.start()
+        try:
+            for line in self.process.stdout:
+                message = json.loads(line)
+                if message["type"] == "done" and message["id"] == self.cells:
+                    return message
+                if message["type"] == "call":
+                    answer = cell.reply(message)
+                    self.send(
+                        {"type": "interrupt"} if answer is None else {"type": "result", "id": message["id"], **answer}
+                    )
+        finally:
+            watchdog.cancel()
+        pytest.fail("the kernel exited before the cell was done")
+
+    def check(self, cell):
+        done = self.run(cell)
+        out = done["output"]
+        assert done["ok"] is cell.ok, out
+        if cell.out is not None:
+            assert out == cell.out
+        for part in cell.has:
+            assert part in out
+        for part in cell.lacks:
+            assert part not in out
+        return done
+
+    def close(self):
+        """What the mod going away looks like. The kernel must exit."""
+        self.process.stdin.close()
+        try:
+            return self.process.wait(5)
+        finally:
+            self.process.kill()
 
 
-def check(label, got, expected):
-    """`expected` is the exact outcome, or a test of it."""
-    global failures
-    ok = expected(*got) if callable(expected) else got == expected
-    failures += not ok
-    print("ok  " if ok else "FAIL", label, "" if ok else repr(got))
+@pytest.fixture(scope="session")
+def project(tmp_path_factory):
+    folder = tmp_path_factory.mktemp("project")
+    (folder / "local.py").write_text("NAME = 'local'")
+    (folder / "local.ts").write_text("export default 'local' as string")
+    (folder / "node_modules/dep").mkdir(parents=True)
+    (folder / "node_modules/dep/index.js").write_text("module.exports = 'package'")
+    return folder
 
 
-def slowly(call):
-    time.sleep(1.5)
-    return {"text": ""}
+@pytest.fixture(scope="session")
+def shared(project):
+    """One kernel per language for every scenario: starting one is the slow part."""
+    kernels = {}
+
+    def get(language):
+        if language not in kernels:
+            kernels[language] = Kernel(language, project)
+        return kernels[language]
+
+    yield get
+    for kernel in kernels.values():
+        kernel.close()
 
 
-def refused(call):
-    return {"error": "denied"}
+def table(rows):
+    return [
+        pytest.param(language, cells, id=f"{language}: {name}")
+        for name, columns in rows.items()
+        for language, cells in columns.items()
+    ]
 
 
-def python():
-    k = Kernel(["python3", "-u", str(KERNELS / "python.py")])
-    check("py expression", k.run("x = 20\nx + 1"), ("21\n", True))
-    check("py state kept", k.run("x * 2"), ("40\n", True))
-    check("py child output in order", k.run("import subprocess\nprint('a')\nsubprocess.run(['echo','b'])\nprint('c')"), ("a\nb\nc\n", True))
-    check("py error trace", k.run("def f():\n    return 1/0\nf()"), lambda out, ok: not ok and "return 1/0" in out and "python.py" not in out)
-    check("py syntax error", k.run("x ="), lambda out, ok: not ok and "SyntaxError" in out and "python.py" not in out)
-    check("py tool result", k.run("r = bash('ls')\nprint(r, r.data)"), ("ran ls {'n': 1}\n", True))
-    check("py tool refusal", k.run("try:\n    bash('x')\nexcept ToolError as e:\n    print(e)", reply=refused), ("Bash: denied\n", True))
-    check("py parallel tools", k.run("from concurrent.futures import ThreadPoolExecutor as T\nprint(len(list(T(8).map(bash, 'abcdefgh'))))"), ("8\n", True))
-    check("py time limit", k.run("import time\nwhile True: time.sleep(9)", timeout=1), lambda out, ok: not ok and "time limit of 1 s" in out)
-    check("py waiting on a tool is not timed", k.run("bash('x')\nprint('fine')", timeout=1, reply=slowly), ("fine\n", True))
-    check("py interrupt", k.run("time.sleep(30)", interrupt_after=0.5), lambda out, ok: not ok and "interrupted" in out)
-    check("py state after interrupt", k.run("x"), ("20\n", True))
-    check("py big output cut", k.run("print('y' * 200000)"), lambda out, ok: len(out) < 31000 and "bytes cut" in out)
-    check("py cut does not leak", k.run("print(1)"), ("1\n", True))
-    check("py pickle", k.run("import pickle, dataclasses\n@dataclasses.dataclass\nclass P: a: int\npickle.loads(pickle.dumps(P(3)))"), ("P(a=3)\n", True))
-    check("py stdin closed", k.run("try: input()\nexcept EOFError: print('eof')"), ("eof\n", True))
-    check("py exit", k.run("exit()"), lambda out, ok: ok)
-    check("py ignores interrupt", k.run("while True:\n    try: time.sleep(1)\n    except KeyboardInterrupt: pass", timeout=1), lambda out, ok: "kernel restarts" in out)
-    k.process.wait(5)
+BIG = {"has": ("bytes cut",)}
+
+SCENARIOS = {
+    "the last expression is printed and variables stay": {
+        "py": [Cell("x = 20\nx + 1", "21\n"), Cell("x * 2", "40\n")],
+        "ts": [Cell("const x: number = 20; x + 1", "21\n"), Cell("x * 2", "40\n")],
+    },
+    "functions stay": {
+        "py": [Cell("def twice(n): return n * 2", ""), Cell("twice(4)", "8\n")],
+        "ts": [Cell("function twice(n: number) { return n * 2 }"), Cell("twice(4)", "8\n")],
+    },
+    "output of child processes stays in order": {
+        "py": [Cell("import subprocess\nprint('a')\nsubprocess.run(['echo','b'])\nprint('c')", "a\nb\nc\n")],
+        "ts": [Cell("console.log('a'); Bun.spawnSync(['echo','b'],{stdout:'inherit'}); console.log('c')", "a\nb\nc\n")],
+    },
+    "an error quotes the cell's line, not the kernel's": {
+        "py": [Cell("def f():\n    return 1/0\nf()", ok=False, has=("return 1/0",), lacks=("python.py",))],
+        "ts": [
+            Cell(
+                "function f() { throw new TypeError('bad') }\nf()",
+                ok=False,
+                has=("TypeError: bad", "in f: throw new TypeError"),
+                lacks=("bun-worker",),
+            )
+        ],
+    },
+    "a syntax error is reported": {
+        "py": [Cell("y =", ok=False, has=("SyntaxError",), lacks=("python.py",))],
+        "ts": [Cell("const = 1", ok=False, has=("error",), lacks=("bun-worker",))],
+    },
+    "the project's own modules import": {
+        "py": [Cell("import local; local.NAME", "'local'\n")],
+        "ts": [
+            Cell(
+                "import a from './local.ts'; import b from 'dep'; import { join } from 'node:path'; join(a, b)",
+                "local/package\n",
+            )
+        ],
+    },
+    "a tool call gives its text and data": {
+        "py": [Cell("r = bash('ls')\nprint(r, r.data)", "ran ls {'n': 1}\n")],
+        "ts": [Cell("const r = await bash('ls'); console.log(`${r}`, r.data.n, r.trim())", "ran ls 1 ran ls\n")],
+    },
+    # The names the mod's bridge answers to.
+    "jobs() and stop() reach the mod": {
+        "py": [Cell("print(jobs(), stop('job1'))", "['@jobs'] @stop\n", reply=echo)],
+        "ts": [Cell("console.log(JSON.stringify(await jobs()), await stop('job1'))", '["@jobs"] @stop\n', reply=echo)],
+    },
+    "a refused tool call raises ToolError": {
+        "py": [Cell("try:\n    bash('x')\nexcept ToolError as e:\n    print(e)", "Bash: denied\n", reply=refused)],
+        "ts": [
+            Cell(
+                "try { await bash('x') } catch (e) { console.log(e instanceof ToolError, e.message) }",
+                "true Bash: denied\n",
+                reply=refused,
+            )
+        ],
+    },
+    "tool calls run in parallel": {
+        "py": [
+            Cell(
+                "from concurrent.futures import ThreadPoolExecutor as T\nprint(len(list(T(8).map(bash, 'abcdefgh'))))",
+                "8\n",
+            )
+        ],
+        "ts": [Cell("(await Promise.all([...'abcdefgh'].map(c => bash(c)))).length", "8\n")],
+    },
+    "time waiting on a tool is not limited": {
+        "py": [Cell("bash('x')\nprint('fine')", "fine\n", timeout=0.5, reply=slowly)],
+        "ts": [Cell("await bash('x'); 'fine'", "fine\n", timeout=0.5, reply=slowly)],
+    },
+    "big output is cut, and the next cell starts clean": {
+        "py": [Cell("print('y' * 200000)", **BIG), Cell("print(1)", "1\n")],
+        "ts": [Cell("console.log('y'.repeat(200000))", **BIG), Cell("console.log(1)", "1\n")],
+    },
+    "the time limit stops code; python keeps variables, ts says they are lost": {
+        "py": [
+            Cell(
+                "kept = 1\nimport time\nwhile True: time.sleep(9)", ok=False, timeout=0.3, has=("time limit of 0.3 s",)
+            ),
+            Cell("kept", "1\n"),
+        ],
+        "ts": [
+            Cell("const kept = 1", ""),
+            Cell("while (true) {}", ok=False, timeout=0.3, has=("time limit of 0.3 s. Variables are lost",)),
+            Cell("typeof kept", "undefined\n"),
+        ],
+    },
+    "an interrupt stops code; python keeps variables, ts says they are lost": {
+        "py": [
+            Cell("kept = 2\nimport time\nbash('go')\ntime.sleep(30)", ok=False, has=("interrupted",), reply=interrupt),
+            Cell("kept", "2\n"),
+        ],
+        "ts": [
+            Cell("const kept = 2", ""),
+            Cell("await bash('go')", ok=False, has=("interrupted. Variables are lost",), reply=interrupt),
+            Cell("typeof kept", "undefined\n"),
+        ],
+    },
+    # A kernel that reads its own stdin would eat the protocol.
+    "input() finds stdin closed": {"py": [Cell("try: input()\nexcept EOFError: print('eof')", "eof\n")]},
+    # Cells run in a module of their own, which pickle has to find as __main__.
+    "a class from a cell pickles": {
+        "py": [
+            Cell(
+                "import pickle, dataclasses\n@dataclasses.dataclass\nclass P: a: int\npickle.loads(pickle.dumps(P(3)))",
+                "P(a=3)\n",
+            )
+        ]
+    },
+    "const and let can be declared again": {"ts": [Cell("const z = 1"), Cell("const z = 20; let w = [1]", "")]},
+    "top-level for await works": {"ts": [Cell("for await (const v of [Promise.resolve(1)]) console.log(v)", "1\n")]},
+    "a comparison is printed, unlike an assignment": {
+        "ts": [Cell("let n = 9", ""), Cell("n += 1", ""), Cell("n <= 5", "false\n")]
+    },
+    "a floating rejection is reported and the cell goes on": {
+        "ts": [Cell("Promise.reject(new Error('lost')); await Bun.sleep(50); 1", has=("lost", "1\n"))]
+    },
+    "the code can end its interpreter and the next cell runs": {
+        "py": [Cell("exit()", ""), Cell("1 + 1", "2\n")],
+        "ts": [
+            Cell("console.log('bye'); process.exit(0)", has=("bye\n", "Variables are lost")),
+            Cell("1 + 1", "2\n"),
+        ],
+    },
+}
 
 
-def bun(project):
-    (project / "local.ts").write_text("export default 'local' as string")
-    (project / "node_modules/dep").mkdir(parents=True)
-    (project / "node_modules/dep/index.js").write_text("module.exports = 'package'")
-    k = Kernel(["sh", str(KERNELS / "bun.sh"), "bun", "--no-install", str(KERNELS / "bun.ts")], cwd=project)
-    check("ts expression", k.run("const x: number = 20; x + 1"), ("21\n", True))
-    check("ts state kept", k.run("x * 2"), ("40\n", True))
-    check("ts redeclare", k.run("const x = 20; let y = [1]"), ("", True))
-    check("ts await and loop", k.run("for await (const v of [Promise.resolve(1)]) console.log(v)"), ("1\n", True))
-    check("ts comparison is a value", k.run("x <= 5"), ("false\n", True))
-    check("ts imports", k.run("import a from './local.ts'; import b from 'dep'; import { join } from 'node:path'; join(a, b)"), ("local/package\n", True))
-    check("ts function kept", k.run("function twice(n: number) { return n * 2 }"), lambda out, ok: ok)
-    check("ts function used", k.run("twice(4)"), ("8\n", True))
-    check("ts child output in order", k.run("console.log('a'); Bun.spawnSync(['echo','b'],{stdout:'inherit'}); console.log('c')"), ("a\nb\nc\n", True))
-    check("ts error trace", k.run("function f() { throw new TypeError('bad') }\nf()"), lambda out, ok: not ok and "TypeError: bad" in out and "in f: throw new TypeError" in out and "bun-worker" not in out)
-    check("ts syntax error", k.run("const = 1"), lambda out, ok: not ok and "bun-worker" not in out and out.strip() != "")
-    check("ts tool result", k.run("const r = await bash('ls'); console.log(`${r}`, r.data.n, r.trim())"), ("ran ls 1 ran ls\n", True))
-    check("ts tool refusal", k.run("try { await bash('x') } catch (e) { console.log(e instanceof ToolError, e.message) }", reply=refused), ("true Bash: denied\n", True))
-    check("ts parallel tools", k.run("(await Promise.all([...'abcdefgh'].map(c => bash(c)))).length"), ("8\n", True))
-    check("ts waiting on a tool is not timed", k.run("await bash('x'); 'fine'", timeout=1, reply=slowly), ("fine\n", True))
-    check("ts floating rejection", k.run("Promise.reject(new Error('lost')); await Bun.sleep(50); 1"), lambda out, ok: ok and "lost" in out and out.endswith("1\n"))
-    check("ts big output cut", k.run("console.log('y'.repeat(200000))"), lambda out, ok: len(out) < 31000 and "bytes cut" in out)
-    check("ts still there", k.run("x"), ("20\n", True))
-    check("ts endless loop is stopped", k.run("while (true) {}", timeout=1), lambda out, ok: not ok and "time limit of 1 s. Variables are lost" in out)
-    check("ts works after a stop", k.run("typeof x"), ("undefined\n", True))
-    check("ts interrupt", k.run("await Bun.sleep(30000)", interrupt_after=0.5), lambda out, ok: not ok and "interrupted" in out)
-    check("ts exit", k.run("console.log('bye'); process.exit(0)"), lambda out, ok: out.startswith("bye\n") and "Variables are lost" in out)
-    check("ts works after an exit", k.run("1 + 1"), ("2\n", True))
-    k.process.stdin.close()
-    check("ts ends with the mod", (k.process.wait(5), None), (0, None))
+@pytest.mark.parametrize(("language", "cells"), table(SCENARIOS))
+def test_scenario(shared, language, cells):
+    for cell in cells:
+        shared(language).check(cell)
 
 
-def jobs():
-    """A job's progress can be read while it runs."""
-    for name, argv, code in [
-        ("py", ["python3", "-u", str(KERNELS / "python.py")], "import time\nprint('half', flush=True)\ntime.sleep(1.5)\nprint('whole')"),
-        ("ts", ["sh", str(KERNELS / "bun.sh"), "bun", "--no-install", str(KERNELS / "bun.ts")], "console.log('half'); await Bun.sleep(1500); console.log('whole')"),
-    ]:
-        k = Kernel(["env", "CODE_TOOL_JOB=1", *argv])
-        progress = Path(k.ready["output"])
-        seen = []
-        threading.Timer(0.9, lambda: seen.append(progress.read_text())).start()
-        check(f"{name} job output", k.run(code), ("half\nwhole\n", True))
-        check(f"{name} job progress", (seen, progress.exists()), (["half\n"], False))
-        k.process.stdin.close()
-        k.process.wait(5)
+def test_py_code_that_swallows_the_interrupt_loses_the_kernel(project):
+    kernel = Kernel("py", project)
+    code = "import time\nwhile True:\n    try: time.sleep(1)\n    except KeyboardInterrupt: pass"
+    done = kernel.run(Cell(code, timeout=0.3))
+    assert "kernel restarts" in done["output"]
+    assert kernel.process.wait(5) == 1
 
 
-with tempfile.TemporaryDirectory() as folder:
-    python()
-    bun(Path(folder))
-jobs()
-sys.exit(failures > 0)
+@pytest.mark.parametrize(
+    ("language", "code"),
+    [
+        ("py", "print('half', flush=True)\nbash('look')\nprint('whole')"),
+        ("ts", "console.log('half'); await bash('look'); console.log('whole')"),
+    ],
+)
+def test_job_output_can_be_read_while_it_runs_and_the_kernel_ends_with_the_mod(project, language, code):
+    kernel = Kernel(language, project, job=True)
+    progress = Path(kernel.ready["output"])
+    seen = []
+
+    def look(_call):
+        seen.append(progress.read_text())
+        return {"text": ""}
+
+    kernel.check(Cell(code, "half\nwhole\n", reply=look))
+    assert seen == ["half\n"]
+    assert not progress.exists()
+    assert kernel.close() == 0
+
+
+if __name__ == "__main__":
+    sys.exit(pytest.main([__file__, "-q", "-n", "4", "-p", "no:cacheprovider", *sys.argv[1:]]))

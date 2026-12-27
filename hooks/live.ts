@@ -21,9 +21,13 @@ const emptyView: View = {
 const view = atom({ plugin: 'code-tool', key: 'view' } as const, emptyView, {
   shape: 'view-1',
 })
-const calls = atom({ plugin: 'code-tool', key: 'calls' } as const, {}, {
-  shape: 'calls-1',
-})
+const calls = atom(
+  { plugin: 'code-tool', key: 'calls' } as const,
+  {},
+  {
+    shape: 'calls-1',
+  },
+)
 
 // The engine reads which values a module uses off the file that declares them.
 export function readView($: EngineInterface) {
@@ -144,11 +148,7 @@ const ALERTS: Record<string, string> = {
 }
 
 /** Counts a finished call. `refused` names an inner call that was refused. */
-export function count(
-  usage: Usage,
-  refused?: string,
-  jobId?: string,
-): Call | undefined {
+export function count(usage: Usage, refused?: string, jobId?: string): Call | undefined {
   const { tool, outcome, innerCalls, innerChars = 0, waitMs = 0 } = usage
   const isRefused = outcome === 'denied' || refused !== undefined
 
@@ -160,14 +160,12 @@ export function count(
     ...session,
     code: session.code + 1,
     keptChars: session.keptChars + innerChars,
-    failed:
-      session.failed + Number(['error', 'timeout', 'crashed'].includes(outcome)),
+    failed: session.failed + Number(['error', 'timeout', 'crashed'].includes(outcome)),
     refused: session.refused + Number(isRefused),
     waitMs: session.waitMs + waitMs,
   }
   if (refused) alert = `refused: ${refused}`
-  else if (ALERTS[outcome])
-    alert = [jobId, ALERTS[outcome]].filter(Boolean).join(' ')
+  else if (ALERTS[outcome]) alert = [jobId, ALERTS[outcome]].filter(Boolean).join(' ')
 
   const call: Call = {
     at: Date.now(),

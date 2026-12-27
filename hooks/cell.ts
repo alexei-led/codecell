@@ -1,8 +1,8 @@
 import type { EngineInterface } from 'claude-code'
 import { runTool, type ToolReply } from './bridge'
 import {
-  describe,
   type Done,
+  describe,
   type Kernel,
   receive,
   send,
@@ -51,8 +51,7 @@ export async function runCell(
       const message = await receive($, kernel)
 
       if (message === undefined) return undefined
-      if (message.type === 'call')
-        void answer($, kernel, message, calls.signal)
+      if (message.type === 'call') void answer($, kernel, message, calls.signal)
       else if (message.type === 'done' && message.id === id) return message
     }
   } finally {

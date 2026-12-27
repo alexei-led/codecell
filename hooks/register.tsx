@@ -3,11 +3,11 @@ import { TOOL } from './bridge'
 import { runCell } from './cell'
 import { addJob, type Job, removeJob } from './jobs'
 import {
+  closeKernel,
   describe,
   emptyTally,
   type Kernel,
   type Language,
-  closeKernel,
   openKernel,
   readSandbox,
 } from './kernel'
@@ -24,14 +24,7 @@ import {
   stopClock,
 } from './live'
 import { drawPane, openPane, PANE } from './pane'
-import {
-  drop,
-  kernels,
-  keyOf,
-  LANGUAGES,
-  lostState,
-  settleCell,
-} from './pool'
+import { drop, kernels, keyOf, LANGUAGES, lostState, settleCell } from './pool'
 import { drawCall, drawResult, ENDINGS } from './rows'
 import { type Advice, steer } from './steer'
 import { inner, outcomeOf, record, save, type Usage } from './usage'
@@ -40,7 +33,10 @@ const SANDBOXED = `The process is sandboxed: writes outside the working director
 
 const UNSANDBOXED = `The process is not sandboxed, and permission rules do not see what plain code does. Never use it to read, change or send what a rule or the user has denied; go through tool() and bash() where a rule may apply.`
 
-const describeTool = (isSandboxed: boolean, limits: Limits) => `Run Python, or TypeScript and JavaScript, in a persistent session. Variables, imports and functions stay between calls; the value of the last expression is printed.
+const describeTool = (
+  isSandboxed: boolean,
+  limits: Limits,
+) => `Run Python, or TypeScript and JavaScript, in a persistent session. Variables, imports and functions stay between calls; the value of the last expression is printed.
 
 Use this instead of Bash when a step needs a loop, parsing, filtering, counting, joining sources, or several commands that depend on each other. Do the whole step in one call and print only what you need to read.
 
@@ -307,17 +303,11 @@ export const register: Register = (on, options) => {
     kernel.isBusy = true
     kernel.isStoppedByUser = false
     kernel.tally = emptyTally()
-    if (!agentId)
-      setRunning({ id: run.id, language, startedAt, tally: kernel.tally })
+    if (!agentId) setRunning({ id: run.id, language, startedAt, tally: kernel.tally })
     try {
       await publish($)
 
-      const done = await runCell(
-        $,
-        kernel,
-        { code, timeout: limit },
-        next.signal,
-      )
+      const done = await runCell($, kernel, { code, timeout: limit }, next.signal)
 
       Object.assign(run.usage, {
         outcome: outcomeOf(done),
@@ -379,7 +369,7 @@ export const register: Register = (on, options) => {
     return next(e)
   })
 
-  on('turn.start', async ($, e, next) => {
+  on('turn.start', async (_, e, next) => {
     if (!e.agentId) isTurnRunning = true
     return next(e)
   })
@@ -424,8 +414,7 @@ export const register: Register = (on, options) => {
 
     const startedAt = Date.now()
     // A subagent may not have the tool.
-    const advice =
-      options.steer === 'off' || e.agentId ? undefined : steer(e.command)
+    const advice = options.steer === 'off' || e.agentId ? undefined : steer(e.command)
     const language = advice === 'use-ts' ? 'ts' : 'python'
     const isRefused =
       options.steer === 'deny' && isInline(advice) && !broken.has(language)
@@ -467,7 +456,7 @@ export const register: Register = (on, options) => {
 
   if (options.steer === 'off') return
 
-  on('prompt.compose', async ($, e, next) => {
+  on('prompt.compose', async (_, e, next) => {
     const { sections } = await next(e)
 
     return {
@@ -478,7 +467,7 @@ export const register: Register = (on, options) => {
     }
   })
 
-  on('tool.describe', { tool: 'Bash' }, async ($, e, next) => {
+  on('tool.describe', { tool: 'Bash' }, async (_, e, next) => {
     const described = await next(e)
 
     return {

@@ -46,10 +46,7 @@ export type Done = {
   stopped?: 'timeout' | 'interrupted' | null
 }
 
-type KernelMessage =
-  | { type: 'ready'; output?: string | null }
-  | ToolRequest
-  | Done
+type KernelMessage = { type: 'ready'; output?: string | null } | ToolRequest | Done
 
 export const describe = (error: unknown) =>
   error instanceof Error ? error.message : String(error)
@@ -116,11 +113,7 @@ export async function closeKernel($: EngineInterface, kernel: Kernel) {
   await $.process.close({ token: kernel.token }).catch(() => {})
 }
 
-export async function send(
-  $: EngineInterface,
-  kernel: Kernel,
-  message: object,
-) {
+export async function send($: EngineInterface, kernel: Kernel, message: object) {
   await $.process.send({
     token: kernel.token,
     text: `${JSON.stringify(message)}\n`,
@@ -151,10 +144,7 @@ export async function receive(
   }
 }
 
-async function stopCell(
-  $: EngineInterface,
-  kernel: Kernel,
-): Promise<Settled> {
+async function stopCell($: EngineInterface, kernel: Kernel): Promise<Settled> {
   try {
     await send($, kernel, { type: 'interrupt' })
     for (;;) {

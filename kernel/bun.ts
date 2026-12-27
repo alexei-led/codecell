@@ -5,7 +5,15 @@
  * Cells run in a Worker, so one that never yields can still be stopped; its
  * variables go with it.
  */
-import { createReadStream, fstatSync, ftruncateSync, openSync, readSync, unlinkSync, writeSync } from 'node:fs'
+import {
+  createReadStream,
+  fstatSync,
+  ftruncateSync,
+  openSync,
+  readSync,
+  unlinkSync,
+  writeSync,
+} from 'node:fs'
 import { createInterface } from 'node:readline'
 
 const OUTPUT_LIMIT = 30_000 // bytes returned to the model per cell
@@ -77,8 +85,7 @@ function stop(why: Stopped) {
   if (!cell) return
 
   const old = worker
-  const reason =
-    why === 'timeout' ? `time limit of ${cell.timeout} s` : 'interrupted'
+  const reason = why === 'timeout' ? `time limit of ${cell.timeout} s` : 'interrupted'
 
   worker = startWorker()
   old.terminate()

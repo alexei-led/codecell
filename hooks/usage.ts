@@ -2,13 +2,7 @@ import type { EngineInterface } from 'claude-code'
 import type { Done, Language, Tally } from './kernel'
 import type { Advice } from './steer'
 
-type Outcome =
-  | 'ok'
-  | 'error'
-  | 'timeout'
-  | 'interrupted'
-  | 'denied'
-  | 'crashed'
+type Outcome = 'ok' | 'error' | 'timeout' | 'interrupted' | 'denied' | 'crashed'
 
 /** One call by the model. Sizes and times only: no code, command or output. */
 export type Usage = {

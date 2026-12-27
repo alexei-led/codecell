@@ -12,8 +12,7 @@ const SHELL_LOOP = /(?:^|[\n;&|(])\s*(?:for|while|until)\s[\s\S]*?[\n;]\s*do\s/
 const TEXT_TOOL = /\|\s*(?:awk|sed|jq|cut|sort|uniq|tr|xargs|grep|rg|head|wc)\b/g
 
 export function steer(command: string): Advice | undefined {
-  if (INLINE_PYTHON.test(command) || PROJECT_PYTHON.test(command))
-    return 'use-python'
+  if (INLINE_PYTHON.test(command) || PROJECT_PYTHON.test(command)) return 'use-python'
   if (INLINE_JS.test(command)) return 'use-ts'
   if (SHELL_LOOP.test(command)) return 'could-be-code'
   if ((command.match(TEXT_TOOL) ?? []).length >= 3) return 'could-be-code'

@@ -36,7 +36,8 @@ for call in calls:
     groups[call["tool"], str(call.get(args.by) or "-") if args.by else ""].append(call)
 
 print(f"Last {args.days:g} days, {len({c['session'] for c in calls})} sessions. Medians per call.\n")
-print(f"{'tool':6}{(args.by or ''):22}{'calls':>7}{'share':>7}{'ok':>6}{'written':>9}{'read':>8}{'total s':>9}{'check s':>9}")
+head = f"{'tool':6}{(args.by or ''):22}{'calls':>7}{'share':>7}{'ok':>6}"
+print(head + f"{'written':>9}{'read':>8}{'total s':>9}{'check s':>9}")
 for (tool, split), rows in sorted(groups.items()):
     ok = sum(row["outcome"] == "ok" for row in rows) / len(rows)
     print(
@@ -56,7 +57,8 @@ advised = Counter(call["advice"] for call in bash if call.get("advice"))
 
 print(f"\nCalls per prompt: {len(calls) / prompts:.1f}")
 print(f"Tool calls made inside Code: {sum(inner.values())} {dict(inner.most_common(6)) or ''}")
-print(f"Kept out of the conversation: {sum(c.get('innerChars') or 0 for c in code):,} characters those calls returned to the code")
+kept = sum(c.get("innerChars") or 0 for c in code)
+print(f"Kept out of the conversation: {kept:,} characters those calls returned to the code")
 print("  An upper bound on the gain: the model might have asked for less.")
 print(f"Spent on permission checks: {sum(c.get('waitMs') or 0 for c in code) / 1000:.0f} s, dialogs included")
 print(f"Did not end well: {dict(Counter(c['outcome'] for c in code if c['outcome'] != 'ok')) or 'none'}")

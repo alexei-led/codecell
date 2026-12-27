@@ -5,6 +5,7 @@ import { clock, isLong, readCall, readView, short } from './live'
 
 const SHOWN_LINES = 12
 // Tab and newline are the only control characters a drawing takes.
+// biome-ignore lint/suspicious/noControlCharactersInRegex: matching them is the point
 const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f]/g
 
 export const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`

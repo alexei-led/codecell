@@ -34,11 +34,7 @@ export const listJobs = (): View['jobs'] =>
   }))
 
 /** Interrupts a job. False when none has that id. */
-export async function stopJob(
-  $: EngineInterface,
-  id: string,
-  isStoppedByUser = false,
-) {
+export async function stopJob($: EngineInterface, id: string, isStoppedByUser = false) {
   const job = running.get(id)
 
   if (!job) return false

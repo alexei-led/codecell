@@ -15,6 +15,7 @@ A kernel started with CODE_TOOL_JOB=1 runs one cell, a background job.
 """
 
 import ast
+import contextlib
 import itertools
 import json
 import linecache
@@ -27,6 +28,7 @@ import threading
 import time
 import traceback
 import types
+from pathlib import Path
 
 OUTPUT_LIMIT = 30_000  # characters returned to the model per cell
 KILL_GRACE = 5  # seconds a cell gets to unwind after an interrupt
@@ -47,10 +49,11 @@ def _send(message):
 
 # Only a job's file keeps its name while the cell runs.
 _is_job = os.environ.pop("CODE_TOOL_JOB", None) is not None
+# Open for the life of the process, so no `with`.
 _capture = (
-    tempfile.NamedTemporaryFile(buffering=0, prefix="code-tool-", delete=False)
+    tempfile.NamedTemporaryFile(buffering=0, prefix="code-tool-", delete=False)  # noqa: SIM115
     if _is_job
-    else tempfile.TemporaryFile(buffering=0)
+    else tempfile.TemporaryFile(buffering=0)  # noqa: SIM115
 )
 
 
@@ -183,7 +186,7 @@ def _run(cell):
 def _finish(cell, ok):
     output, size = _take_output()
     if _is_job:
-        os.unlink(_capture.name)
+        Path(_capture.name).unlink()
     _send({"type": "done", "id": cell.id, "output": output, "ok": ok, "size": size, "stopped": cell.stopped_by})
 
 
@@ -243,10 +246,8 @@ def main():
         _cell = cell
         threading.Thread(target=_watch, args=(cell,), daemon=True).start()
         ok = False
-        try:
+        with contextlib.suppress(KeyboardInterrupt):  # landed between the cell's end and `done`
             ok = _run(cell)
-        except KeyboardInterrupt:  # landed between the cell's end and `done`
-            pass
         cell.done.set()
         _cell = None
         _finish(cell, ok)

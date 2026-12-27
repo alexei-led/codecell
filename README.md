@@ -80,8 +80,10 @@ uv run scripts/usage.py --days 7 --by model
 ## Development
 
 ```
-claude plugin validate .
-claude plugin test .              # the mod against Claude Code's engine
-uv run tests/kernels.py           # both interpreters over their pipes
-bunx --package typescript tsc --noEmit -p .   # after Claude Code has loaded the mod once
+make check   # Biome, Ruff, ShellCheck, tsc, plugin validate: under 2 s warm
+make fix     # format and apply safe fixes
+make test    # the mod against Claude Code's engine, then both interpreters over their pipes
+make all     # check and test
 ```
+
+Needs `bun`, `uv`, `shellcheck` and `claude`; `make` fetches Biome, TypeScript, Ruff and pytest at pinned versions. The type check also needs `.claude-plugin/types/`, which Claude Code writes when it has loaded the mod once.

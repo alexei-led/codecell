@@ -38,11 +38,7 @@
       "type": "string",
       "title": "Bash steering",
       "description": "deny: refuse inline Python and JavaScript in Bash and hint on loops and long pipelines; hint: only hint; off: leave Bash alone",
-      "options": [
-        "deny",
-        "hint",
-        "off"
-      ],
+      "options": ["deny", "hint", "off"],
       "default": "deny"
     }
   }

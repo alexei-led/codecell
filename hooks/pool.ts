@@ -1,11 +1,5 @@
 import type { EngineInterface } from 'claude-code'
-import {
-  closeKernel,
-  type Kernel,
-  type Language,
-  send,
-  settle,
-} from './kernel'
+import { closeKernel, type Kernel, type Language, send, settle } from './kernel'
 
 export const LANGUAGES: Language[] = ['python', 'ts']
 

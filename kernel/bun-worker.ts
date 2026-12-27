@@ -18,8 +18,7 @@ class ToolError extends Error {
 
 /** Calls a Claude Code tool under the session's permission rules. */
 async function tool(name: string, input: Record<string, unknown> = {}) {
-  if (!isRunning)
-    throw new ToolError('tools can only be called while a cell is running')
+  if (!isRunning) throw new ToolError('tools can only be called while a cell is running')
 
   const id = ++callId
   const call = { type: 'call', id, tool: name, input: JSON.parse(JSON.stringify(input)) }
@@ -65,7 +64,9 @@ function report(error: unknown) {
   if (!(error instanceof Error) || !error.stack) return Bun.inspect(error)
 
   // Lines are the transpiled cell's, so quote them instead of numbering them.
-  const frames = [...error.stack.matchAll(/^\s+at (?:(.+) \()?.*\/(\[cell \d+\]):(\d+)/gm)]
+  const frames = [
+    ...error.stack.matchAll(/^\s+at (?:(.+) \()?.*\/(\[cell \d+\]):(\d+)/gm),
+  ]
   const where = frames.map(([, caller, name, line]) => {
     const source = sources.get(name!)?.[Number(line) - 1]?.trim() ?? ''
 
