@@ -19,6 +19,17 @@ A Claude Code mod that adds a `Code` tool: persistent Python and TypeScript that
 - **Tools from code:** `bash()` and `tool()` run Claude Code tools. Permission rules apply to each call.
 - **State:** variables, imports and functions stay between calls, one interpreter for each language.
 
+## Works through gateways and with other models
+
+Claude Code has its own [Code Mode](https://code.claude.com/docs/en/code-mode), and two common setups rule it out. codecell runs in both:
+
+| Your setup                                   | Code Mode                                                                  | codecell                             |
+| -------------------------------------------- | -------------------------------------------------------------------------- | ------------------------------------ |
+| Claude Code through a **gateway or proxy**   | **No.** Claude Code says "it isn't offered yet through a gateway or proxy" | **Yes**                              |
+| A **non-Anthropic model** behind the gateway | **No.** Only Opus 5.5, Sonnet 5.5, Haiku 5.5, Fable 5.2 or later           | **Yes**, if the model can call tools |
+
+Tested with Qwen 3.5 9B through a local Ollama gateway, subagents included. Anthropic does not support non-Claude models in Claude Code, and auto mode did not work in that test. [Details](docs/code-mode.md#gateways-and-other-models).
+
 ## Quick start
 
 You need Claude Code 2.1.358 or later, [uv](https://docs.astral.sh/uv/) (or `python3`) and, for TypeScript, [Bun](https://bun.sh).
@@ -76,16 +87,18 @@ In our small test, `Code` showed no saving in total tokens, cost, time or accura
 
 ## Compared with Code Mode
 
-|                  | Code Mode (experimental, built in) | codecell (this mod)                                                                              |
-| ---------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------ |
-| Setup            | An environment variable            | A plugin, plus Python and Bun                                                                    |
-| Languages        | JavaScript                         | Python, TypeScript, JavaScript                                                                   |
-| Project packages | Not documented                     | uv environment and `node_modules`                                                                |
-| Sandbox          | Shell commands only                | The interpreter too, when `sandbox` is on                                                        |
-| Auto mode        | Reviews each script                | Checks each tool call too. [Has a date risk](docs/permissions.md#auto-mode-and-february-16-2027) |
-| Background work  | Up to 2 hours, auto or bypass mode | 1 hour by default, any mode                                                                      |
-| Subagents        | Yes                                | Foreground only                                                                                  |
-| Support          | Anthropic                          | Third party. Tests run on macOS and Linux                                                        |
+|                      | Code Mode (experimental, built in) | codecell (this mod)                                                                              |
+| -------------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Setup                | An environment variable            | A plugin, plus Python and Bun                                                                    |
+| Languages            | JavaScript                         | Python, TypeScript, JavaScript                                                                   |
+| Project packages     | Not documented                     | uv environment and `node_modules`                                                                |
+| Sandbox              | Shell commands only                | The interpreter too, when `sandbox` is on                                                        |
+| Auto mode            | Reviews each script                | Checks each tool call too. [Has a date risk](docs/permissions.md#auto-mode-and-february-16-2027) |
+| Background work      | Up to 2 hours, auto or bypass mode | 1 hour by default, any mode                                                                      |
+| Gateway or proxy     | **No**                             | **Yes**                                                                                          |
+| Non-Anthropic models | **No**                             | **Yes**                                                                                          |
+| Subagents            | Yes, and agent-team teammates      | Yes, but [not agent-team teammates](docs/guide.md#subagents)                                     |
+| Support              | Anthropic                          | Third party. Tests run on macOS and Linux                                                        |
 
 Code Mode cells come from its documentation. We did not run it. [Full comparison](docs/code-mode.md).
 

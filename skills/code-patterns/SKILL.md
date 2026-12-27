@@ -54,7 +54,9 @@ try {
 }
 ```
 
-Background job (`background: true`): put everything the job needs in its code, because it has no variables from your session. It returns at once, and a message brings the output. Do not poll. Only the main conversation can start one.
+Background job (`background: true`): put everything the job needs in its code, because it has no variables from your session. It returns at once, and a message brings the output. Do not poll. In a subagent, you can end your turn: the message wakes you, but your variables are gone then.
+
+Subagents from code: `tool("Agent", description=..., prompt=..., subagent_type=..., run_in_background=False)` returns the report. Run several with `ThreadPoolExecutor` or `Promise.all`. Without `run_in_background=False` it returns before there is a report.
 
 ## Traps
 

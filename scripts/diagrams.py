@@ -347,7 +347,7 @@ def lifetime(theme):
         [
             "Variables are also lost: reset, option change, mod reload, session end.",
             "Python code that ignores the interrupt for 5 s: the kernel restarts.",
-            "A job ends with the session or a mod reload. Subagents cannot start one.",
+            "A job ends with the session or a mod reload. Subagents can start one too.",
         ]
     ):
         s.text(36, 504 + i * 26, value, 14.5, "ink")

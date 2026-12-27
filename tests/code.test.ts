@@ -4,7 +4,15 @@ import { readLimits } from '../hooks/limits'
 import { findRuntimes } from '../hooks/runtimes'
 import { steer } from '../hooks/steer'
 import { codeTool } from '../hooks/tool'
-import { endTurn, fakeKernel, runCell, sleep, until, usageLog } from './fake-kernel'
+import {
+  agent,
+  endTurn,
+  fakeKernel,
+  runCell,
+  sleep,
+  until,
+  usageLog,
+} from './fake-kernel'
 
 // $.tool.call would skip deny rules, the dialog and auto mode's classifier.
 test("a call from Python is the agent's own, and a refusal holds", async ($, on) => {
@@ -307,7 +315,7 @@ test('an interpreter whose stop was cut short can be stopped again', async () =>
   expect('settling' in kernel && kernel.settling).toBe(undefined)
 })
 
-test("a subagent's interpreters end with its turn", async ($, on) => {
+test("a subagent's interpreters end with its turn, and it is told", async ($, on) => {
   const { process } = fakeKernel(on, 'Bash', { command: 'ls' })
 
   on('agent.call', () => ({ value: { result: {}, text: 'ran' } }))
@@ -315,6 +323,76 @@ test("a subagent's interpreters end with its turn", async ($, on) => {
   await runCell($, { agentId: 'a1' })
   await endTurn($, 'answer', 'a1')
   expect(process.closed).toBe(1)
+
+  // A message resumed it.
+  expect((await runCell($, { agentId: 'a1' })).result).toMatch(/closed when your last/)
+  expect((await runCell($, { agentId: 'a1' })).result).not.toMatch(/closed/)
+})
+
+// The engine refuses each call that a mod makes under one.
+test('a teammate does not get the tool, and a subagent does', async ($, on) => {
+  const provider = { plugin: 'codecell', tier: 'user' } as const
+
+  on('tool.offer', () => ({ isOffered: true }))
+  on('agent.list', () => ({
+    value: [agent('t1', 'running', 'in_process_teammate'), agent('a1', 'running')],
+  }))
+  for (const [agentId, isOffered] of [
+    [undefined, true],
+    ['a1', true],
+    ['t1', false],
+  ] as const)
+    expect(await $.tool.offer({ tool: 'Code', provider, for: 'list', agentId })).toEqual({
+      isOffered,
+    })
+})
+
+test('a job’s output goes to the subagent that started it, else to the model', async ($, on) => {
+  const { process } = fakeKernel(on, 'Bash', { command: 'ls' })
+  const callers: unknown[] = []
+  const sent: string[] = []
+  const prompts: string[] = []
+  let status: Parameters<typeof agent>[1] = 'completed'
+  let isDelivered = true
+
+  on('agent.call', (_, e) => {
+    callers.push(e.agentId)
+    return { value: { result: {}, text: 'JOB OUTPUT' } }
+  })
+  on('agent.list', () => ({ value: [agent('a1', status)] }))
+  on('session.send', (_, e) => {
+    sent.push(`${e.to} ${e.text}`)
+    return isDelivered ? { isDelivered } : { isDelivered, reason: 'REASON' }
+  })
+  on('prompt.submit', (_, e) => {
+    prompts.push(e.text)
+    return { text: e.text }
+  })
+
+  const started = await runCell($, { background: true, agentId: 'a1' })
+
+  expect(started.result).toMatch(/^Started job/)
+  await until(() => sent.length > 0)
+  // The job's own tool calls are the subagent's too, so its rules hold.
+  expect(callers).toEqual(['a1'])
+  expect(sent[0]).toMatch(/^a1 Background Code job\d+ ended \(ok\)[\s\S]*JOB OUTPUT/)
+  expect(prompts).toEqual([])
+
+  // A hook keeps the output from it: the main conversation does not get it instead.
+  isDelivered = false
+  await runCell($, { background: true, agentId: 'a1' })
+  await until(() => prompts.length > 0)
+  expect(sent.length).toBe(2)
+  expect(prompts[0]).toMatch(/^A subagent started this run .* kept out .*: REASON/)
+  expect(prompts[0]).not.toMatch(/JOB OUTPUT/)
+
+  // A stopped one is not woken.
+  status = 'killed'
+  await runCell($, { background: true, agentId: 'a1' })
+  await until(() => prompts.length > 1)
+  expect(sent.length).toBe(2)
+  expect(prompts[1]).toMatch(/JOB OUTPUT/)
+  expect(process.closed).toBe(3)
 })
 
 // The aborted call's own `$` calls reject, its close of the new process too.

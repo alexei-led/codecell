@@ -53,7 +53,43 @@ Set `background: true`. The call returns at once. A message brings the output wh
 - It ends with the session, with `/clear`, `/resume` or a reload of the mod, and so do the programs that it started. A program that starts its own session goes on. After a reload, Claude learns which jobs ended.
 - If a hook refuses the message, Claude learns only that the job ended. You find the output in the pane.
 - `claude -p` ends after the answer, and a job ends with it. Use a normal call there.
-- Only the main conversation can start one.
+- A subagent can start one too. The message goes to that subagent, and wakes it if it had finished. The main conversation gets the message instead if the subagent was stopped, if you stop the job, or after a reload of the mod. With `--no-session-persistence` a finished subagent cannot be woken, and the tool calls of its job fail.
+
+## Subagents
+
+A subagent, in the foreground or the background, gets `Code` like the main conversation, with interpreters of its own. An agent with a `tools` list needs `Code` in it:
+
+```yaml
+tools: Read, Bash, Code
+```
+
+- The rules, the tools and the permission mode of the subagent hold for its `Code` calls and for `tool()` and `bash()` in them.
+- Its interpreters end with its turn. If a message resumes it, its next call says that the variables are gone.
+- The pane and the row by the prompt show running calls of the main conversation only. Background jobs of subagents are there too.
+- Bash steering does not refuse or hint in a subagent.
+- A teammate in an agent team does not get `Code`: Claude Code lets no mod run tools under a teammate. It uses Bash.
+
+Code can also start subagents, several at once, and use their answers. Give `run_in_background: false`, or the call returns before the subagent has an answer:
+
+```python
+from concurrent.futures import ThreadPoolExecutor
+
+
+def ask(f):
+    return tool(
+        "Agent",
+        description=f"Review {f}",
+        subagent_type="Explore",
+        run_in_background=False,
+        prompt=f"List the bugs in {f}",
+    )
+
+
+with ThreadPoolExecutor() as p:
+    reports = dict(zip(files, p.map(ask, files)))
+```
+
+The wait does not count toward the time limit of the call. Each subagent costs tokens as usual.
 
 ## What you see
 

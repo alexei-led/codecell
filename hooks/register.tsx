@@ -48,6 +48,16 @@ export const register: Register = (on, options) => {
     return { value: [...listed.value, codeTool(limits, await runtimes)] }
   })
 
+  // The engine lets no mod run a tool under a teammate, so it is left with Bash.
+  on('tool.offer', { tool: TOOL }, async ($, e, next) => {
+    const agents = e.agentId ? await $.agent.list() : []
+    const isTeammate = agents.some(
+      ({ id, kind }) => id === e.agentId && kind === 'in_process_teammate',
+    )
+
+    return isTeammate ? { isOffered: false } : next(e)
+  })
+
   on('tool.call', { tool: TOOL }, ($, e, next) => callCode($, e, next)).catch(
     // Without an answer here, the engine would run the call without the hook.
     (_, _e, next) => ({ deny: `The call failed: ${next.error.message ?? 'no reason'}` }),
