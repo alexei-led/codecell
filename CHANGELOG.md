@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.3 (2026-12-27)
 
 - Subagents can start background jobs. The output goes to the subagent that started the job, and wakes it if it had finished.
 - A subagent that a message resumes learns that its variables are gone.
