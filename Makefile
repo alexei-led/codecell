@@ -22,7 +22,7 @@ ruff:
 	$(RUFF) format --quiet --check .
 
 shell:
-	shellcheck kernel/bun.sh
+	shellcheck kernel/*.sh
 
 # Needs .claude-plugin/types/, which Claude Code writes when it loads the mod.
 types:

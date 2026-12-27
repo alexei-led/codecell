@@ -80,14 +80,16 @@ export async function openKernel(
 ): Promise<Kernel> {
   const { CLAUDE_PLUGIN_ROOT } = await $.process.hookEnv()
   const folder = `${CLAUDE_PLUGIN_ROOT}/kernel`
-  const command = String(options[language === 'ts' ? 'bun' : 'python'])
-    .trim()
+  const option = options[language === 'ts' ? 'bun' : 'python']
+  const command = String(option ?? '')
     .split(/\s+/)
+    .filter(Boolean)
+  const python = command.length > 0 ? [...command, '-u'] : ['sh', `${folder}/python.sh`]
   const { token } = await $.process.open({
     argv:
       language === 'ts'
         ? ['sh', `${folder}/bun.sh`, ...command, `${folder}/bun.ts`]
-        : [...command, '-u', `${folder}/python.py`],
+        : [...python, `${folder}/python.py`],
     ...(isJob ? { env: { CODE_TOOL_JOB: '1' } } : {}),
     ...(isSandboxed ? { sandbox: true as const } : {}),
   })

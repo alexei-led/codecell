@@ -7,10 +7,12 @@ One table of behaviours, a column per language. A scenario is a list of cells ru
 """
 
 import json
+import shutil
 import subprocess
 import sys
 import threading
 import time
+import venv
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -306,6 +308,20 @@ def test_job_output_can_be_read_while_it_runs_and_the_kernel_ends_with_the_mod(p
     assert seen == ["half\n"]
     assert not progress.exists()
     assert kernel.close() == 0
+
+
+@pytest.mark.parametrize("has_uv", [True, False], ids=["uv", "no uv"])
+@pytest.mark.parametrize("has_venv", [True, False], ids=["venv", "no venv"])
+def test_python_is_found_and_nothing_is_created(tmp_path, has_uv, has_venv):
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "x"\nversion = "1"\nrequires-python = ">=3.9"')
+    if has_venv:
+        venv.create(tmp_path / ".venv", symlinks=True)
+    before = sorted(tmp_path.iterdir())
+    tools = "/usr/bin:/bin" + (f":{Path(shutil.which('uv')).parent}" if has_uv else "")
+    script = ["sh", str(KERNELS / "python.sh"), "-c", "import sys; print(sys.prefix)"]
+    prefix = subprocess.check_output(script, cwd=tmp_path, env={"PATH": tools}, text=True).strip()
+    assert (Path(prefix).resolve() == (tmp_path / ".venv").resolve()) is has_venv
+    assert sorted(tmp_path.iterdir()) == before
 
 
 if __name__ == "__main__":

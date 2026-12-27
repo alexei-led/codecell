@@ -7,8 +7,7 @@
     "python": {
       "type": "string",
       "title": "Python command",
-      "description": "The default uses the project's uv environment as it is: --no-sync installs nothing, --no-cache because the sandbox cannot write uv's cache",
-      "default": "uv run --no-sync --no-cache python"
+      "description": "Empty: the project's environment as uv finds it, else .venv, else python3. Never creates an environment or installs anything"
     },
     "bun": {
       "type": "string",

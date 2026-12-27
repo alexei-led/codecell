@@ -65,7 +65,7 @@ Set them in `/config`. A change reloads the mod, and variables are lost.
 | `timeout` | 120 | seconds for a call that names no limit; waiting on tool calls is not counted |
 | `maxTimeout` | 600 | the most the model can ask for |
 | `backgroundTimeout` | 3600 | the default and the most for a background run |
-| `python` | `uv run --no-sync --no-cache python` | |
+| `python` | | empty: the project's environment as uv finds it, else `.venv`, else `python3` |
 | `bun` | `bun --no-install` | |
 | `steer` | `deny` | `deny` refuses inline Python and JavaScript in Bash and hints on loops and long pipelines; `hint` only hints; `off` leaves Bash alone |
 
