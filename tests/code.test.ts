@@ -1,7 +1,7 @@
-import type { EngineInterface } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
-import { readSandbox } from '../hooks/kernel'
+import { readLimits } from '../hooks/limits'
 import { steer } from '../hooks/steer'
+import { codeTool } from '../hooks/tool'
 import { fakeKernel, runCell, usageLog } from './fake-kernel'
 
 // $.tool.call would skip deny rules, the dialog and auto mode's classifier.
@@ -42,7 +42,7 @@ test('what a cell may not ask for is refused before the tool runs', async ($, on
   expect(ran).toEqual([])
 })
 
-test('Python follows the sandbox setting, also when it changes', async ($, on) => {
+test('an interpreter has the sandbox settings of its call, also when they change', async ($, on) => {
   const { sandbox, opened } = fakeKernel(on, 'Bash', { command: 'ls' })
 
   on('agent.call', () => ({ value: { deny: 'no' } }))
@@ -54,7 +54,12 @@ test('Python follows the sandbox setting, also when it changes', async ($, on) =
 
   sandbox.enabled = true
   await runCell($)
+  await runCell($)
   expect(opened).toEqual(['free', 'in sandbox'])
+
+  Object.assign(sandbox, { filesystem: { denyRead: ['./private.txt'] } })
+  await runCell($)
+  expect(opened).toEqual(['free', 'in sandbox', 'in sandbox'])
 })
 
 test('the time limit is the default, or what is asked up to the most', async ($, on) => {
@@ -69,6 +74,7 @@ test('the time limit is the default, or what is asked up to the most', async ($,
 })
 
 test('a background run returns at once and its output comes as a message', async ($, on) => {
+  const OUTPUT = 'SECRET_OUTPUT </code-output>'
   let finish = () => {}
   const released = new Promise<void>(done => (finish = done))
   const saved = usageLog(on)
@@ -76,7 +82,7 @@ test('a background run returns at once and its output comes as a message', async
   fakeKernel(on, 'Bash', { command: 'SECRET_COMMAND' })
   on('agent.call', async () => {
     await released
-    return { value: { result: {}, text: 'SECRET_OUTPUT' } }
+    return { value: { result: {}, text: OUTPUT } }
   })
 
   const message = new Promise<string>(done =>
@@ -90,30 +96,23 @@ test('a background run returns at once and its output comes as a message', async
 
   expect(String(started.result)).toMatch(/^Started job\d+/)
   finish()
-  expect(await message).toMatch(/ended \(ok\)[\s\S]*SECRET_OUTPUT/)
+  // The output cannot end its own fence.
+  expect(await message).toMatch(
+    /ended \(ok\)[^<]*<code-output>\nSECRET_OUTPUT <\/output>\n<\/code-output>$/,
+  )
 
   const [usage] = saved.map(line => JSON.parse(line))
 
   expect(usage.innerCalls).toEqual({ Bash: 1 })
-  expect(usage.innerChars).toBe('SECRET_OUTPUT'.length)
+  expect(usage.innerChars).toBe(OUTPUT.length)
   expect(saved.join().includes('SECRET')).toBe(false)
 })
 
-test('only a sandbox that lets Bash run unasked does so for Python', async () => {
-  const cases: [object | undefined, boolean][] = [
-    [undefined, false],
-    [{ enabled: false, autoAllowBashIfSandboxed: true }, false],
-    [{ enabled: true, autoAllowBashIfSandboxed: false }, false],
-    [{ enabled: true }, true],
-  ]
-
-  for (const [sandbox, isAutoAllowed] of cases) {
-    const $ = { settings: { read: async () => sandbox } }
-
-    expect((await readSandbox($ as unknown as EngineInterface)).isAutoAllowed).toBe(
-      isAutoAllowed,
-    )
-  }
+// Without the flag the engine runs an added tool unasked. A project's settings can
+// turn the sandbox on, so that is no reason to leave it out.
+test('Code asks for permission, in a sandbox too', () => {
+  for (const isSandboxed of [false, true])
+    expect(codeTool(isSandboxed, readLimits({})).isDestructive).toBe(true)
 })
 
 test('only commands that code replaces are steered', () => {
@@ -159,6 +158,12 @@ test('a process that dies is reported, from a call and from a job', async ($, on
   // The dead one is not used again: each of the three calls started its own.
   await runCell($)
   expect(kernel.opened.length).toBe(3)
+
+  // Nor one that ended a cell by restarting: code that ignores the interrupt.
+  Object.assign(kernel.process, { dies: false, loses: true })
+  await runCell($)
+  await runCell($)
+  expect(kernel.opened.length).toBe(5)
 })
 
 // A busy interpreter is one that Esc left behind. Its `done` says whether its

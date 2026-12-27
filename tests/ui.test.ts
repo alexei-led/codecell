@@ -89,13 +89,15 @@ test('the model’s title names a call, else its first line that does something'
     ['Count errors', 'import re', 'Count errors'],
     [undefined, 'import re\n\n# count\nprint(1)', 'print(1)'],
     ['  ', 'import re', 'import re'],
+    // A drawing with a control character is refused, and with it the stop buttons.
+    ['a\u001b[2K\n\u009bb \u202ec', '', 'a[2K b c'],
   ]
 
   for (const [title, code, shown] of cases) expect(titleOf(title, code)).toBe(shown)
 })
 
 test('a refused inner call shows by the prompt, and its code in the pane', async ($, on) => {
-  fakeKernel(on, 'Bash', { command: 'rm -r build' })
+  fakeKernel(on, 'Bash', { command: '\u001b[2Krm -r build' })
   // The engine: the model's call is made again as the agent's, which runs it.
   on('agent.call', async (_, e) =>
     e.tool === 'Code'
@@ -114,7 +116,7 @@ test('a refused inner call shows by the prompt, and its code in the pane', async
 
   const band = await $.ui.mount(BAND)
 
-  expect(JSON.stringify(await band.drawn())).toMatch(/refused: Bash rm/)
+  expect(JSON.stringify(await band.drawn())).toMatch(/refused: Bash \[2Krm/)
 
   const pane = await $.ui.mount(PANE)
 

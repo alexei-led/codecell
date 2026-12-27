@@ -1,6 +1,7 @@
 import type { EngineInterface } from 'claude-code'
 import { listJobs, stopJob } from './jobs'
 import type { ToolRequest } from './kernel'
+import { lineOf } from './text'
 import { TOOL } from './tool'
 
 /** The call in a few words, for the user: the tool and what it is about. */
@@ -8,7 +9,7 @@ function brief(tool: string, input: Record<string, unknown>) {
   const about = String(input.command ?? input.file_path ?? input.path ?? '')
   const word = tool === 'Bash' ? about.trim().split(/\s+/)[0] : about.split('/').at(-1)
 
-  return word ? `${tool} ${word.slice(0, 30)}` : tool
+  return lineOf(`${tool.slice(0, 40)} ${word?.slice(0, 30) ?? ''}`)
 }
 
 export type ToolReply =
@@ -58,7 +59,6 @@ export async function runTool(
   const startedAt = Date.now()
 
   tally.last = brief(tool, input)
-  tally.calls[tool] = (tally.calls[tool] ?? 0) + 1
 
   const ran = await $.agent.call({ tool, input, agentId }, { signal })
 
@@ -67,6 +67,8 @@ export async function runTool(
     if (!signal.aborted) tally.refused = brief(tool, input)
     return { error: ran.deny }
   }
+  // Not a refused one: its name can be any text, and these go to the usage records.
+  tally.calls[tool] = (tally.calls[tool] ?? 0) + 1
   if (ran.isError) return { error: ran.text ?? 'the tool failed' }
 
   // Set when the text is only the start of a long output: the kernel reads the rest

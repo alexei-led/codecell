@@ -2,12 +2,12 @@
 
 ## Requirements
 
-| Tool | Needed for | Version | Install |
-| --- | --- | --- | --- |
-| Claude Code | the mod | 2.1.358 or later | `claude update` |
-| [uv](https://docs.astral.sh/uv/) | finds the Python of the project | tested with 0.14.0 | `brew install uv`, or `curl -LsSf https://astral.sh/uv/install.sh \| sh` |
-| Python | Python code | 3.9.6 and 3.13 ran in tests | only if uv finds none and you have no `python3` |
-| [Bun](https://bun.sh) | TypeScript and JavaScript | tested with 1.5.0 | `brew install oven-sh/bun/bun`, or `curl -fsSL https://bun.com/install \| bash` |
+| Tool                             | Needed for                      | Version                     | Install                                                                         |
+| -------------------------------- | ------------------------------- | --------------------------- | ------------------------------------------------------------------------------- |
+| Claude Code                      | the mod                         | 2.1.358 or later            | `claude update`                                                                 |
+| [uv](https://docs.astral.sh/uv/) | finds the Python of the project | tested with 0.14.0          | `brew install uv`, or `curl -LsSf https://astral.sh/uv/install.sh \| sh`        |
+| Python                           | Python code                     | 3.9.6 and 3.13 ran in tests | only if uv finds none and you have no `python3`                                 |
+| [Bun](https://bun.sh)            | TypeScript and JavaScript       | tested with 1.5.0           | `brew install oven-sh/bun/bun`, or `curl -fsSL https://bun.com/install \| bash` |
 
 Without uv, the mod uses the active virtual environment, `.venv`, or `python3`. Without Bun, only Python works. The tests run on macOS and Linux. Windows is not supported.
 
@@ -46,23 +46,23 @@ The path must be absolute or start with `~`. Separate several folders with `:`. 
 
 ## Update and uninstall
 
-| Task | Do this |
-| --- | --- |
-| Update | `claude plugin update codecell@alexei-led-codecell`. For a local copy, change the files: an interactive session reloads the mod, and variables are lost. |
+| Task      | Do this                                                                                                                                                                                                                                       |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Update    | `claude plugin update codecell@alexei-led-codecell`. For a local copy, change the files: an interactive session reloads the mod, and variables are lost.                                                                                      |
 | Uninstall | `claude plugin uninstall codecell@alexei-led-codecell`. For a local copy, remove `--plugin-dir` or `CLAUDE_CODE_PLUGIN_DIRS`, delete `~/.claude/plugins/data/codecell-inline` (usage records) and the `pluginConfigs` entry, if you made one. |
 
 ## Configure
 
 Open `/config`. The rows of the mod are the options below. A change reloads the mod, and variables are lost.
 
-| Option | Default | Meaning |
-| --- | --- | --- |
-| `timeout` | 120 | Seconds of running time for a call that gives no limit. Time that waits for tool calls does not count. |
-| `maxTimeout` | 600 | The longest limit that the model can ask for. |
-| `backgroundTimeout` | 3600 | The default and the longest limit of a background job. |
-| `python` | empty | The Python command. Empty: the environment that uv finds, else `.venv`, else `python3`. |
-| `bun` | `bun --no-install` | The Bun command. `--no-install` stops Bun from fetching packages. |
-| `steer` | `deny` | What happens to Bash commands. See the table below. |
+| Option              | Default                          | Meaning                                                                                                      |
+| ------------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `timeout`           | 120                              | Seconds of running time for a call that gives no limit. Time that waits for tool calls does not count.       |
+| `maxTimeout`        | 600                              | The longest limit that the model can ask for.                                                                |
+| `backgroundTimeout` | 3600                             | The default and the longest limit of a background job.                                                       |
+| `python`            | empty                            | The Python command. Empty: the environment that uv finds, else `.venv`, else `python3`.                      |
+| `bun`               | `bun --no-install --no-env-file` | The Bun command. The flags stop Bun from fetching packages and from loading the `.env` files of the project. |
+| `steer`             | `deny`                           | What happens to Bash commands. See the table below.                                                          |
 
 You can also give options at start, for one session:
 
@@ -76,32 +76,32 @@ The command of the `python` and `bun` options is split at spaces and runs withou
 
 ### `steer`
 
-| Value | Inline Python or JavaScript in Bash (`python3 -c`, `node -e`, heredoc) | Loops and pipelines with three or more text tools | System prompt and Bash description tell Claude to prefer `Code` |
-| --- | --- | --- | --- |
-| `deny` | refused, with the reason | hint | yes |
-| `hint` | hint | hint | yes |
-| `off` | nothing | nothing | no |
+| Value  | Inline Python or JavaScript in Bash (`python3 -c`, `node -e`, heredoc) | Loops and pipelines with three or more text tools | System prompt and Bash description tell Claude to prefer `Code` |
+| ------ | ---------------------------------------------------------------------- | ------------------------------------------------- | --------------------------------------------------------------- |
+| `deny` | refused, with the reason                                               | hint                                              | yes                                                             |
+| `hint` | hint                                                                   | hint                                              | yes                                                             |
+| `off`  | nothing                                                                | nothing                                           | no                                                              |
 
 A hint appears on the first and then on each fifth such command. Subagents get no refusals and no hints.
 
 ## Tune
 
-| Symptom | Change |
-| --- | --- |
-| A call stops with `time limit of 120 s` | Raise `timeout`, or ask for a background job |
-| A long background job stops after an hour | Raise `backgroundTimeout` |
-| The model asks for more than 600 s and gets less | Raise `maxTimeout` |
-| Bash refuses an inline script that you want | Set `steer` to `hint` or `off` |
-| Claude still uses Bash loops | Add the [`AGENTS.md` block](for-agents.md) |
-| The wrong Python runs, or a package is missing | [Make libraries available](guide.md#make-a-library-available) |
+| Symptom                                          | Change                                                        |
+| ------------------------------------------------ | ------------------------------------------------------------- |
+| A call stops with `time limit of 120 s`          | Raise `timeout`, or ask for a background job                  |
+| A long background job stops after an hour        | Raise `backgroundTimeout`                                     |
+| The model asks for more than 600 s and gets less | Raise `maxTimeout`                                            |
+| Bash refuses an inline script that you want      | Set `steer` to `hint` or `off`                                |
+| Claude still uses Bash loops                     | Add the [`AGENTS.md` block](for-agents.md)                    |
+| The wrong Python runs, or a package is missing   | [Make libraries available](guide.md#make-a-library-available) |
 
 ## Troubleshooting
 
-| Message or symptom | Cause and fix |
-| --- | --- |
-| `python did not start: ... No Python found` | Install uv or `python3`. |
-| `ts did not start: bun: command not found` | Install Bun, or set the `bun` option to its absolute path. |
-| Prompts or `refused` for each call | Without a sandbox, `Code` needs an allow rule, your approval or the auto mode classifier. See [Permissions](permissions.md). |
-| Variables are gone | Esc in TypeScript, a reset, a changed option, a reload or a process exit. See [lifetime](how-it-works.md#lifetime-of-variables). |
-| The interpreter does not start with the sandbox on | The sandbox is not available on this machine. Fix the sandbox, or turn the setting off. |
-| Writes or network fail in code | The sandbox limits the interpreter. Use `bash()` for that step. |
+| Message or symptom                                 | Cause and fix                                                                                                                    |
+| -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `python did not start: ... No Python found`        | Install uv or `python3`.                                                                                                         |
+| `ts did not start: bun: command not found`         | Install Bun, or set the `bun` option to its absolute path.                                                                       |
+| Prompts or `refused` for each call                 | `Code` needs an allow rule, your approval or the auto mode classifier, in a sandbox too. See [Permissions](permissions.md).      |
+| Variables are gone                                 | Esc in TypeScript, a reset, a changed option, a reload or a process exit. See [lifetime](how-it-works.md#lifetime-of-variables). |
+| The interpreter does not start with the sandbox on | The sandbox is not available on this machine. Fix the sandbox, or turn the setting off.                                          |
+| Writes or network fail in code                     | The sandbox limits the interpreter. Use `bash()` for that step.                                                                  |

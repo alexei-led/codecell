@@ -1,10 +1,17 @@
-import { atom, type EngineInterface, type RenderInput, read, update } from 'claude-code'
+import {
+  atom,
+  type EngineInterface,
+  memberOf,
+  type RenderInput,
+  read,
+  update,
+} from 'claude-code'
 import type { Call } from '../types'
 import { isLong, readCall, readView } from './live'
-import { CONTROL, clock, ENDINGS, linesOf, plural, short, titleOf } from './text'
+import { clock, ENDINGS, linesOf, plural, short, titleOf } from './text'
 
-// Cards that the user opened or closed, by tool_use_id.
-const opened = atom({ plugin: 'codecell', key: 'opened' } as const, {})
+// Whether the user opened or closed a card. Null: neither.
+const opened = atom({ plugin: 'codecell', key: 'opened' } as const, null)
 let isVerbose = false
 
 export async function readVerbose($: EngineInterface) {
@@ -72,17 +79,17 @@ export async function drawCall($: EngineInterface, e: RenderInput<'ToolUse'>) {
   const isRunning = output === undefined && !isErrored
   const live = isRunning ? await readView($) : undefined
   const cell = live && isLong(live) && live.cell?.id === id ? live.cell : undefined
-  const call = isRunning ? undefined : await readCall($, id)
+  const call = isRunning ? null : await readCall($, id)
   const isStopped = call?.outcome === 'interrupted'
-  const isFailed =
-    !isStopped && (isErrored || (call !== undefined && call.outcome !== 'ok'))
+  const isFailed = !isStopped && (isErrored || (call !== null && call.outcome !== 'ok'))
   const color = isRunning || isStopped ? undefined : isFailed ? 'error' : 'success'
 
   const source = linesOf(code)
   const printed = typeof output === 'string' ? linesOf(output) : []
   // The terminal reports clicks in fullscreen only.
   const canClick = e.surface !== 'terminal' || e.viewport?.isFullscreen === true
-  const isOpen = (await read($, opened))[id] ?? isAllShown(isExpanded, canClick)
+  const ownOpened = memberOf(opened, { requestId: id })
+  const isOpen = (await read($, ownOpened)) ?? isAllShown(isExpanded, canClick)
   const fold = foldOf(source.length, {
     isRunning,
     output: isFailed ? printed.join('\n') : '',
@@ -104,7 +111,7 @@ export async function drawCall($: EngineInterface, e: RenderInput<'ToolUse'>) {
         plain
         dimColor
         label={label}
-        onPress={() => update($, opened, held => ({ ...held, [id]: !isOpen }))}
+        onPress={() => update($, ownOpened, () => !isOpen)}
       />
     ) : (
       <Text dimColor>{label} (ctrl+o)</Text>
@@ -133,8 +140,7 @@ export async function drawCall($: EngineInterface, e: RenderInput<'ToolUse'>) {
     >
       <Box justifyContent="space-between" gap={2}>
         <Text wrap="truncate">
-          <Text color={color}>⏺</Text> <Text bold>Code</Text>{' '}
-          {titleOf(input.title, code).replace(CONTROL, ' ')}
+          <Text color={color}>⏺</Text> <Text bold>Code</Text> {titleOf(input.title, code)}
         </Text>
         <Box flexShrink={0}>
           <Text dimColor>{kind.filter(Boolean).join(' · ')}</Text>

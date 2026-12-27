@@ -39,7 +39,8 @@ export const inner = ({ calls, chars, ms }: Tally) => ({
 })
 
 // Some months of records. At the limit the older half goes.
-const KEEP = `cat >> "$1"
+const KEEP = `umask 077
+cat >> "$1"
 if [ "$(wc -c < "$1")" -gt 10000000 ]; then
   tail -c 5000000 "$1" | tail -n +2 > "$1.new" && mv "$1.new" "$1"
 fi`
@@ -72,7 +73,9 @@ export async function save($: EngineInterface) {
 
     await $.process.run(
       ['sh', '-c', KEEP, 'sh', `${env.CLAUDE_PLUGIN_DATA}/usage.jsonl`],
-      { stdin: lines.join('') },
+      {
+        stdin: lines.join(''),
+      },
     )
   } catch {
     unsaved = [...saving, ...unsaved].slice(-200)

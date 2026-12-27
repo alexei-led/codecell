@@ -2,11 +2,11 @@
 
 ## What code can call
 
-| Python | TypeScript | Does |
-| --- | --- | --- |
-| `bash("git status")` | `await bash("git status")` | Claude Code's Bash tool |
+| Python                      | TypeScript                             | Does                          |
+| --------------------------- | -------------------------------------- | ----------------------------- |
+| `bash("git status")`        | `await bash("git status")`             | Claude Code's Bash tool       |
 | `tool("Read", file_path=p)` | `await tool("Read", { file_path: p })` | Any other tool, MCP tools too |
-| `jobs()`, `stop("job1")` | `await jobs()`, `await stop("job1")` | Background jobs |
+| `jobs()`, `stop("job1")`    | `await jobs()`, `await stop("job1")`   | Background jobs               |
 
 - A call returns the text that the model would read. `.data` holds the structured result.
 - A refused or failed call raises `ToolError`.
@@ -39,7 +39,7 @@ with ThreadPoolExecutor(8) as pool:
 ```
 
 ```ts
-const outs = await Promise.all(commands.map(c => bash(c)))
+const outs = await Promise.all(commands.map((c) => bash(c)));
 ```
 
 Libraries that start processes (plumbum, sh, execa, dax, zx, `Bun.$`) bypass the rules in the same way. We do not recommend them.
@@ -50,25 +50,25 @@ Set `background: true`. The call returns at once. A message brings the output wh
 
 - A job has a new interpreter. It has no variables from your session.
 - Esc does not stop it. The time limit, `/codecell` and `stop()` do.
-- It ends with the session or a reload of the mod, and so do the programs that it started.
+- It ends with the session or a reload of the mod, and so do the programs that it started. A program that starts its own session goes on.
 - Only the main conversation can start one.
 
 ## What you see
 
 Each call is a card. The title says what the code does, in the words of Claude.
 
-| State | The card shows |
-| --- | --- |
+| State   | The card shows                                                                   |
+| ------- | -------------------------------------------------------------------------------- |
 | Running | the first 8 lines of code, and after 3 seconds the time and the latest tool call |
-| Done | the output and one dim line: `0.8 s · 2 calls · 38k chars stayed in the code` |
-| Failed | a red frame, the code around the failing line and the end of the output |
+| Done    | the output and one dim line: `0.8 s · 2 calls · 38k chars stayed in the code`    |
+| Failed  | a red frame, the code around the failing line and the end of the output          |
 
 How to open a card:
 
-| Layout | Click `▸` | `Ctrl+O` |
-| --- | --- | --- |
-| Fullscreen (`"tui": "fullscreen"`) | opens and folds that card | opens all cards, if `verbose` is off |
-| Other | not possible: the terminal reports no clicks | opens all cards. With `verbose` on, they are always open |
+| Layout                             | Click `▸`                                    | `Ctrl+O`                                                 |
+| ---------------------------------- | -------------------------------------------- | -------------------------------------------------------- |
+| Fullscreen (`"tui": "fullscreen"`) | opens and folds that card                    | opens all cards, if `verbose` is off                     |
+| Other                              | not possible: the terminal reports no clicks | opens all cards. With `verbose` on, they are always open |
 
 "Stayed in the code" counts what tool calls returned to the code. It is the most that the tool can have saved, not a measured saving.
 
@@ -92,22 +92,22 @@ The row appears for a long call, a background job or a problem, and only then. A
 
 <!-- Screenshot of the pane, tab "1 Now": a Python call that runs for 00:08 with 2 calls, its title and a stop button; job1 that runs for 00:16, its title and the buttons "stop" and "copy output path". The last line lists the keys. -->
 
-| Tab | Content |
-| --- | --- |
-| Now | A problem, the running call, background jobs, idle interpreters |
+| Tab   | Content                                                                                               |
+| ----- | ----------------------------------------------------------------------------------------------------- |
+| Now   | A problem, the running call, background jobs, idle interpreters                                       |
 | Calls | The last 20 calls. Open one to see its code and output, copy the code, or go to it in the transcript. |
-| Setup | Interpreters, sandbox, steering and limits |
+| Setup | Interpreters, sandbox, steering and limits                                                            |
 
-| Key | Action |
-| --- | --- |
-| `1` `2` `3`, `←` `→` | Change the tab |
-| `j` `k`, `tab` | Go to the next or previous item |
-| `enter` | Open or press the item |
-| `s` | Stop the running call |
-| `x` | Stop the oldest job. Claude learns it with your next prompt, and no turn starts. |
-| `r` | Reset the idle interpreters (asks first) |
-| `?` | Show all keys |
-| `esc` | Back. In a list: close |
+| Key                  | Action                                                                           |
+| -------------------- | -------------------------------------------------------------------------------- |
+| `1` `2` `3`, `←` `→` | Change the tab                                                                   |
+| `j` `k`, `tab`       | Go to the next or previous item                                                  |
+| `enter`              | Open or press the item                                                           |
+| `s`                  | Stop the running call                                                            |
+| `x`                  | Stop the oldest job. Claude learns it with your next prompt, and no turn starts. |
+| `r`                  | Reset the idle interpreters (asks first)                                         |
+| `?`                  | Show all keys                                                                    |
+| `esc`                | Back. In a list: close                                                           |
 
 In fullscreen, everything also works with the mouse. If the pane has no focus, click it or press `ctrl+x tab`. Code and output of past calls stay in memory only, so a reload of the mod drops them from the pane.
 
@@ -115,13 +115,13 @@ In fullscreen, everything also works with the mouse. If the pane has no focus, c
 
 Use the standard library first. The [skill](../skills/code-patterns/SKILL.md) holds a tested list of one-line idioms.
 
-| Library | Language | Add it when |
-| --- | --- | --- |
-| `pyyaml` | Python | You read YAML. The standard library has no YAML parser. |
-| `beautifulsoup4` | Python | You extract text or links from HTML. |
-| `duckdb` | Python | You run SQL over many CSV, JSON or SQLite files. It is large (about 49 MB). |
-| `csv-parse` | TypeScript | You read CSV with quoted fields. Bun has no CSV parser. |
-| `linkedom` | TypeScript | You parse HTML. |
+| Library          | Language   | Add it when                                                                 |
+| ---------------- | ---------- | --------------------------------------------------------------------------- |
+| `pyyaml`         | Python     | You read YAML. The standard library has no YAML parser.                     |
+| `beautifulsoup4` | Python     | You extract text or links from HTML.                                        |
+| `duckdb`         | Python     | You run SQL over many CSV, JSON or SQLite files. It is large (about 49 MB). |
+| `csv-parse`      | TypeScript | You read CSV with quoted fields. Bun has no CSV parser.                     |
+| `linkedom`       | TypeScript | You parse HTML.                                                             |
 
 These have no need in most scripts: pandas, polars, httpx, rich, yaml (JS), zx. Bun has YAML, TOML, JSONL, glob and fetch built in.
 
@@ -150,7 +150,7 @@ from tools.db import q
 ```
 
 ```ts
-import { q } from "./lib/db"
+import { q } from "./lib/db";
 ```
 
 Claude does not know your helpers. [Name them in `AGENTS.md`](for-agents.md#name-your-project-helpers).

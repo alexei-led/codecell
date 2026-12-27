@@ -10,7 +10,7 @@ import { clearProblem, publish, restore, setRunning, setSandbox, stopClock } fro
 import { drawPane, openPane, PANE, pressKey, setFocused, setPane } from './pane'
 import { endTurn } from './pool'
 import { BASH_NOTE, PROMPT } from './steer'
-import { describeTool, inputSchema, TOOL } from './tool'
+import { codeTool, TOOL } from './tool'
 import { save } from './usage'
 
 /** What the mod hooks. Each hook's work is in the module it names. */
@@ -24,25 +24,11 @@ export const register: Register = (on, options) => {
 
     if (listed.value === undefined) return listed
 
-    const { isOn, isAutoAllowed } = await readSandbox($)
+    const isSandboxed = (await readSandbox($)) !== undefined
 
-    setSandbox(isOn)
+    setSandbox(isSandboxed)
     await publish($)
-    return {
-      value: [
-        ...listed.value,
-        {
-          name: TOOL,
-          description: describeTool(isOn, limits),
-          mcp: false,
-          isDeferred: false,
-          runsCode: true,
-          // An added tool runs unasked without this one.
-          ...(isAutoAllowed ? {} : { isDestructive: true as const }),
-          inputSchema: inputSchema(limits),
-        },
-      ],
-    }
+    return { value: [...listed.value, codeTool(isSandboxed, limits)] }
   })
 
   on('tool.call', { tool: TOOL }, ($, e, next) => callCode($, e, next))
@@ -59,7 +45,7 @@ export const register: Register = (on, options) => {
     await restore($)
     await setPane($, { tab: 'now' })
     await readVerbose($)
-    setSandbox((await readSandbox($)).isOn)
+    setSandbox((await readSandbox($)) !== undefined)
     await publish($)
     return next(e)
   })

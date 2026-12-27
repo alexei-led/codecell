@@ -56,10 +56,10 @@ declare module 'claude-code' {
   interface PluginState {
     codecell: {
       view: Shaped<View>
-      /** Finished calls by tool_use_id, for the facts in each card. */
-      calls: Shaped<Record<string, Call>>
-      /** Cards that the user opened or closed, by tool_use_id. */
-      opened: Record<string, boolean>
+      /** A finished call by tool_use_id, for the facts in its card. */
+      call: StateFamily<Shaped<Call | null>>
+      /** Whether the user opened or closed a card, by tool_use_id. */
+      opened: StateFamily<boolean | null>
       pane: PaneState
     }
   }

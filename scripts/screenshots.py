@@ -57,7 +57,7 @@ def make_demo(folder):
     settings = {
         "tui": "fullscreen",  # clicks work only there
         "sandbox": {"enabled": True, "autoAllowBashIfSandboxed": True},
-        "permissions": {"deny": ["Bash(rm *)"]},
+        "permissions": {"allow": ["Code"], "deny": ["Bash(rm *)"]},
     }
     (folder / ".claude" / "settings.json").write_text(json.dumps(settings))
 

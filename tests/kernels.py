@@ -24,7 +24,7 @@ ARGV = {
     "py": ["sh", str(KERNELS / "start.sh"), sys.executable, "-u", str(KERNELS / "python.py")],
     "ts": [
         *("sh", str(KERNELS / "start.sh"), "sh", str(KERNELS / "bun.sh")),
-        *("bun", "--no-install", str(KERNELS / "bun.ts")),
+        *("bun", "--no-install", "--no-env-file", str(KERNELS / "bun.ts")),
     ],
 }
 HANG = 20  # seconds after which a silent kernel is killed, so a bug fails instead of hanging

@@ -1,4 +1,11 @@
-import { atom, type EngineInterface, read, type Timer, update } from 'claude-code'
+import {
+  atom,
+  type EngineInterface,
+  memberOf,
+  read,
+  type Timer,
+  update,
+} from 'claude-code'
 import type { Call, Language, Outcome, View } from '../types'
 import type { Tally } from './bridge'
 import { listJobs } from './jobs'
@@ -8,7 +15,6 @@ import type { Usage } from './usage'
 
 const SHOW_AFTER_MS = 3000
 const LINGER_MS = 4000
-const KEPT_CALLS = 300
 const RECENT = 20
 
 const emptyView: View = {
@@ -22,23 +28,16 @@ const emptyView: View = {
 const view = atom({ plugin: 'codecell', key: 'view' } as const, emptyView, {
   shape: 'view-2',
 })
-const calls = atom(
-  { plugin: 'codecell', key: 'calls' } as const,
-  {},
-  {
-    shape: 'calls-2',
-  },
-)
+// A value for each call: with one for all, each finished call would redraw every card.
+const call = atom({ plugin: 'codecell', key: 'call' } as const, null, { shape: 'call-1' })
 
 // The engine reads which values a module uses off the file that declares them.
 export function readView($: EngineInterface) {
   return read($, view)
 }
 
-export async function readCall($: EngineInterface, id: string) {
-  const held = await read($, calls)
-
-  return held[id]
+export function readCall($: EngineInterface, requestId: string) {
+  return read($, memberOf(call, { requestId }))
 }
 
 type Running = {
@@ -175,7 +174,7 @@ export async function keep($: EngineInterface, usage: Usage, finished: Finished)
       callId: id,
     }
 
-  const call: Call = {
+  const ended: Call = {
     id,
     jobId,
     title,
@@ -188,11 +187,9 @@ export async function keep($: EngineInterface, usage: Usage, finished: Finished)
     note: refused,
   }
 
-  recent = [call, ...recent].slice(0, RECENT)
+  recent = [ended, ...recent].slice(0, RECENT)
   texts.set(id, { code, output })
   for (const old of texts.keys())
     if (!recent.some(({ id }) => id === old)) texts.delete(old)
-  await update($, calls, held =>
-    Object.fromEntries([...Object.entries(held), [id, call]].slice(-KEPT_CALLS)),
-  ).catch(() => {})
+  await update($, memberOf(call, { requestId: id }), () => ended).catch(() => {})
 }

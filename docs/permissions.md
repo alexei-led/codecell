@@ -8,28 +8,34 @@
   <img alt="Three paths: the Code call is checked, each tool call in the code is checked, plain code is not checked and only the sandbox limits it." src="assets/permissions-light.svg" width="720">
 </picture>
 
-<!-- Picture, three parts. A, the Code call: a deny rule or hook for Code refuses it. Else, if the sandbox lets Bash run unasked, the code runs with no prompt. Else an allow rule, the auto mode classifier or you (dialog) decide. Sandbox on but not available: the interpreter does not start. B, tool() and bash() in the code: they run as the agent's own call with $.agent.call, so deny rules, allow rules, classifier or dialog apply; allowed means the tool runs and the result goes to the code, refused means ToolError. C, plain code (open, subprocess, fetch): no permission check. With a sandbox, the OS limits writes and most network. Without one, no rule sees this code. The Mermaid source is docs/assets/src/permissions.mmd. -->
+<!-- Picture, three parts. A, the Code call: a deny rule or hook for Code refuses it. Else an allow rule, the auto mode classifier or you (dialog) decide. Sandbox on but not available: the interpreter does not start. B, tool() and bash() in the code: they run as the agent's own call with $.agent.call, so deny rules, allow rules, classifier or dialog apply; allowed means the tool runs and the result goes to the code, refused means ToolError. C, plain code (open, subprocess, fetch): no permission check. With a sandbox, the OS limits writes and most network. Without one, no rule sees this code. The Mermaid source is docs/assets/src/permissions.mmd. -->
 
 ## The three paths
 
-| Path | Checked by |
-| --- | --- |
-| The `Code` call | Deny rules and hooks for `Code`. Then no prompt if the sandbox lets Bash run unasked, else an allow rule, your approval or the auto mode classifier |
-| `bash()` and `tool()` in the code | The same checks as when Claude calls the tool: deny and allow rules, hooks, dialog, classifier |
-| `open()`, `subprocess`, `fetch`, `Bun.$` | Nothing, except the sandbox |
+| Path                                     | Checked by                                                                                     |
+| ---------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| The `Code` call                          | Deny rules and hooks for `Code`, then an allow rule, your approval or the auto mode classifier |
+| `bash()` and `tool()` in the code        | The same checks as when Claude calls the tool: deny and allow rules, hooks, dialog, classifier |
+| `open()`, `subprocess`, `fetch`, `Bun.$` | Nothing, except the sandbox                                                                    |
 
 The mod makes each inner call with `$.agent.call`, as the agent's own call. It rejects arguments that would speak for you (`consent` and similar).
 
-To let `Code` run without a prompt where the sandbox is off, add `Code` to `permissions.allow`. This allows all plain code. Think about that first.
+Before you decide, know this:
+
+- Rules and hooks for `Bash` do not cover plain code. If you deny a command in `Bash` because it must never run, also deny `Code`, or use the sandbox. Add `Code` to the matchers of your hooks.
+- `Code` in `permissions.allow` allows all plain code with no prompt, and in auto mode the classifier does not see it.
+- The first call starts the Python of the project (`.python-version`, `.venv`) or Bun with the `bunfig.toml` of the project. The dialog shows the code, not these files. So allow `Code` only in a folder that you trust. To use one fixed Python, set the `python` option to an absolute path.
+- The interpreter gets the same environment variables as Bash, secrets included.
 
 ## Sandbox
 
-- The interpreter follows the `sandbox` setting of the folder, as Bash does.
+- The interpreter follows the `sandbox` setting of the folder. A project can change this setting in its `.claude/settings.json`.
+- `Code` asks for permission in a sandbox too. `autoAllowBashIfSandboxed` is for Bash only.
 - On: the interpreter is sandboxed. Writes outside the working folder and most network access fail. Use `bash()` for such a step.
 - On but not available: the interpreter does not start.
 - Off (the default): nothing limits plain code. The `/codecell` pane shows `sandbox off`, and the tool description tells Claude not to use plain code to get what a rule denies. This is an instruction, not a control.
 
-If you turn the sandbox on while an interpreter runs, the next call restarts it.
+If you turn the sandbox on or change its settings, the next call restarts the interpreter. Two things keep the old limits: a background job that already runs, and an interpreter after a change of `permissions` rules. Stop the job, or reset the interpreter, in `/codecell`.
 
 ## Auto mode and February 16, 2027
 

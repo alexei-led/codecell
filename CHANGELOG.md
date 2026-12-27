@@ -9,4 +9,4 @@ First public release.
 - Each call is a card with a title. Its code folds when it is done, and a click opens it.
 - Background jobs and time limits. A row by the prompt shows what runs, and a pane shows past calls and stops what runs.
 - Each interpreter has its own temporary folder. The folder and leftover programs go when the interpreter ends.
-- Follows the `sandbox` setting, like Bash.
+- `Code` runs in the sandbox when the `sandbox` setting is on, and asks for permission there too.

@@ -206,7 +206,7 @@ def architecture(theme):
 def permissions(theme):
     s = Svg(
         720,
-        900,
+        810,
         theme,
         "Permission flow of a Code call, of a tool call in the code, and of plain code. "
         "Without a sandbox, permission rules do not see plain code.",
@@ -236,59 +236,55 @@ def permissions(theme):
     out(141, "yes", "stop")
     side(110, "Refused", "code does not run", "stop")
     down(172, 198, "no")
-    gate(200, "Sandbox lets Bash run unasked?", "the same setting as for Bash")
-    out(231, "yes", "run")
-    side(200, "Code runs", "no prompt", "run")
-    down(262, 288, "no")
     gate(
-        290,
+        200,
         "Allow rule, classifier or you",
         "auto mode: classifier. Other modes: dialog",
     )
-    out(321, "no", "stop")
-    side(290, "Refused", "", "stop")
-    down(352, 378, "yes")
-    s.card(60, 380, 390, 44, "The code runs", [], "run")
-    s.text(468, 398, "Sandbox on but not", 13.5, "muted")
-    s.text(468, 416, "available: no start", 13.5, "muted")
+    out(231, "no", "stop")
+    side(200, "Refused", "", "stop")
+    down(262, 288, "yes")
+    s.card(60, 290, 390, 44, "The code runs", [], "run")
+    s.text(468, 308, "Sandbox on but not", 13.5, "muted")
+    s.text(468, 326, "available: no start", 13.5, "muted")
 
-    s.line([(150, 424), (150, 470)])
-    s.line([(360, 424), (360, 446), (540, 446), (540, 618)], head=True)
+    s.line([(150, 334), (150, 380)])
+    s.line([(360, 334), (360, 356), (540, 356), (540, 528)], head=True)
 
-    s.text(20, 494, "B. tool() and bash() in the code", 17, "ink", weight=700)
-    s.rect(20, 510, 340, 64, "mod_bg", "mod")
-    s.text(190, 537, "Runs as the agent's own call", 16, "mod", "middle", 700)
-    s.text(190, 559, "$.agent.call", 14, "ink", "middle", mono=True)
-    s.line([(190, 574), (190, 602)])
-    s.rect(20, 604, 340, 92, "box", "ink")
-    s.text(190, 632, "Permission check", 16.5, "ink", "middle", 700)
-    s.text(190, 656, "deny rules · allow rules", 14, "muted", "middle")
-    s.text(190, 678, "classifier or dialog", 14, "muted", "middle")
-    s.line([(100, 696), (100, 746)], "run")
-    s.text(110, 726, "allowed", 14, "muted")
-    s.line([(280, 696), (280, 746)], "stop")
-    s.text(290, 726, "refused", 14, "muted")
-    s.card(20, 748, 160, 62, "Tool runs", ["result to code"], "run")
-    s.card(200, 748, 160, 62, "ToolError", ["code can catch"], "stop")
+    s.text(20, 404, "B. tool() and bash() in the code", 17, "ink", weight=700)
+    s.rect(20, 420, 340, 64, "mod_bg", "mod")
+    s.text(190, 447, "Runs as the agent's own call", 16, "mod", "middle", 700)
+    s.text(190, 469, "$.agent.call", 14, "ink", "middle", mono=True)
+    s.line([(190, 484), (190, 512)])
+    s.rect(20, 514, 340, 92, "box", "ink")
+    s.text(190, 542, "Permission check", 16.5, "ink", "middle", 700)
+    s.text(190, 566, "deny rules · allow rules", 14, "muted", "middle")
+    s.text(190, 588, "classifier or dialog", 14, "muted", "middle")
+    s.line([(100, 606), (100, 656)], "run")
+    s.text(110, 636, "allowed", 14, "muted")
+    s.line([(280, 606), (280, 656)], "stop")
+    s.text(290, 636, "refused", 14, "muted")
+    s.card(20, 658, 160, 62, "Tool runs", ["result to code"], "run")
+    s.card(200, 658, 160, 62, "ToolError", ["code can catch"], "stop")
 
-    s.text(390, 644, "C. Plain code", 17, "ink", weight=700)
-    s.rect(390, 620 + 40, 310, 56, "box", "ink")
-    s.text(545, 684, "open(), subprocess, fetch", 14.5, "ink", "middle", mono=True)
-    s.text(545, 705, "no permission check", 14, "muted", "middle")
-    s.line([(470, 716), (470, 746)], "run")
-    s.line([(630, 716), (630, 746)], "stop")
-    s.text(460, 736, "sandbox", 14, "muted", "end")
-    s.text(620, 736, "no sandbox", 14, "muted", "end")
-    s.card(390, 748, 150, 84, "OS limits", ["writes, most", "network"], "run")
-    s.rect(550, 748, 150, 84, "stop_bg", "stop", sw=3)
-    s.text(625, 778, "Hole", 17, "stop", "middle", 700)
-    s.text(625, 800, "no rule sees", 15, "ink", "middle")
-    s.text(625, 820, "this code", 15, "ink", "middle")
+    s.text(390, 554, "C. Plain code", 17, "ink", weight=700)
+    s.rect(390, 570, 310, 56, "box", "ink")
+    s.text(545, 594, "open(), subprocess, fetch", 14.5, "ink", "middle", mono=True)
+    s.text(545, 615, "no permission check", 14, "muted", "middle")
+    s.line([(470, 626), (470, 656)], "run")
+    s.line([(630, 626), (630, 656)], "stop")
+    s.text(460, 646, "sandbox", 14, "muted", "end")
+    s.text(620, 646, "no sandbox", 14, "muted", "end")
+    s.card(390, 658, 150, 84, "OS limits", ["writes, most", "network"], "run")
+    s.rect(550, 658, 150, 84, "stop_bg", "stop", sw=3)
+    s.text(625, 688, "Hole", 17, "stop", "middle", 700)
+    s.text(625, 710, "no rule sees", 15, "ink", "middle")
+    s.text(625, 730, "this code", 15, "ink", "middle")
 
-    s.rect(20, 850, 680, 36, "panel", "line", 8, 1)
+    s.rect(20, 760, 680, 36, "panel", "line", 8, 1)
     s.text(
         360,
-        874,
+        784,
         'A Read deny rule stops tool("Read"), not open().',
         15,
         "ink",

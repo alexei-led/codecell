@@ -7,16 +7,14 @@ export type Kernel = {
   errors: string
   cells: number
   isBusy: boolean
-  isSandboxed: boolean
+  /** The sandbox settings it started with. Undefined without a sandbox. */
+  sandbox?: string
   isStoppedByUser?: boolean
   agentId?: string
   /** A background job's output file. */
   output?: string
-  settling?: Promise<Settled>
+  settling?: Promise<boolean>
 }
-
-/** Whether a stopped cell's kernel lives, and still has its variables. */
-export type Settled = 'kept' | 'lost' | 'gone'
 
 /** What the mod sends. python.py describes both directions. */
 export type Request =
@@ -40,7 +38,7 @@ export type Done = {
   /** Bytes printed, before the kernel cut them. */
   size: number
   stopped?: 'timeout' | 'interrupted' | null
-  /** The interpreter was replaced, and its variables went with it. */
+  /** The variables are gone, and the kernel is of no more use. */
   lost?: boolean
 }
 
@@ -49,22 +47,21 @@ type KernelMessage = { type: 'ready'; output?: string | null } | ToolRequest | D
 export const describe = (error: unknown) =>
   error instanceof Error ? error.message : String(error)
 
-/** The settings Bash follows. On but unavailable, the kernel does not start. */
+/**
+ * The sandbox settings, which Bash follows too, or undefined when it is off. On but
+ * unavailable, the kernel does not start.
+ */
 export async function readSandbox($: EngineInterface) {
   const sandbox = (await $.settings.read({ key: 'sandbox' })) as
-    | { enabled?: boolean; autoAllowBashIfSandboxed?: boolean }
+    | { enabled?: boolean }
     | undefined
-  const isOn = sandbox?.enabled === true
 
-  return {
-    isOn,
-    isAutoAllowed: isOn && sandbox?.autoAllowBashIfSandboxed !== false,
-  }
+  return sandbox?.enabled === true ? JSON.stringify(sandbox) : undefined
 }
 
 type Launch = {
   language: Language
-  isSandboxed: boolean
+  sandbox: string | undefined
   isJob?: boolean
   agentId?: string
 }
@@ -72,7 +69,7 @@ type Launch = {
 export async function openKernel(
   $: EngineInterface,
   options: PluginOptions,
-  { language, isSandboxed, isJob, agentId }: Launch,
+  { language, sandbox, isJob, agentId }: Launch,
 ): Promise<Kernel> {
   const { CLAUDE_PLUGIN_ROOT } = await $.process.hookEnv()
   const folder = `${CLAUDE_PLUGIN_ROOT}/kernel`
@@ -90,7 +87,7 @@ export async function openKernel(
         : [...python, `${folder}/python.py`]),
     ],
     ...(isJob ? { env: { CODECELL_JOB: '1' } } : {}),
-    ...(isSandboxed ? { sandbox: true as const } : {}),
+    ...(sandbox ? { sandbox: true as const } : {}),
   })
   const kernel: Kernel = {
     token,
@@ -98,7 +95,7 @@ export async function openKernel(
     errors: '',
     cells: 0,
     isBusy: false,
-    isSandboxed,
+    sandbox,
     agentId,
   }
   const ready = await receive($, kernel)
@@ -144,17 +141,17 @@ export async function receive(
   }
 }
 
-async function stopCell($: EngineInterface, kernel: Kernel): Promise<Settled> {
+async function stopCell($: EngineInterface, kernel: Kernel) {
   try {
     await send($, kernel, { type: 'interrupt' })
     for (;;) {
       const message = await receive($, kernel)
 
-      if (message === undefined) return 'gone'
+      if (message === undefined) return false
       if (message.type === 'done') {
         if (message.id < kernel.cells) continue
         kernel.isBusy = false
-        return message.lost ? 'lost' : 'kept'
+        return !message.lost
       }
       await send($, kernel, {
         type: 'result',
@@ -163,19 +160,19 @@ async function stopCell($: EngineInterface, kernel: Kernel): Promise<Settled> {
       })
     }
   } catch {
-    return 'gone'
+    return false
   }
 }
 
 /**
  * Stops the cell an abort left running. The aborted call cannot do this: its
- * own `$` calls reject.
+ * own `$` calls reject. False when the variables are gone.
  */
 export async function settle($: EngineInterface, kernel: Kernel) {
   kernel.settling ??= stopCell($, kernel)
 
-  const settled = await kernel.settling
+  const isKept = await kernel.settling
 
   kernel.settling = undefined
-  return settled
+  return isKept
 }

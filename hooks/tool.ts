@@ -1,3 +1,4 @@
+import type { ToolInfo } from 'claude-code'
 import type { Limits } from './limits'
 
 export const TOOL = 'Code'
@@ -19,8 +20,7 @@ const SANDBOXED = `The process is sandboxed: writes outside the working director
 
 const UNSANDBOXED = `The process is not sandboxed, and permission rules do not see what plain code does. Never use it to read, change or send what a rule or the user has denied; go through tool() and bash() where a rule may apply.`
 
-/** What the model reads about the tool. */
-export const describeTool = (
+const describeTool = (
   isSandboxed: boolean,
   limits: Limits,
 ) => `Run Python, or TypeScript and JavaScript, in a persistent session. Variables, imports and functions stay between calls; the value of the last expression is printed.
@@ -38,7 +38,7 @@ In the code:
 
 Use Bash for a single plain command, such as git status or a test run.`
 
-export const inputSchema = ({ timeout, maxTimeout }: Limits) => ({
+const inputSchema = ({ timeout, maxTimeout }: Limits) => ({
   type: 'object',
   properties: {
     title: {
@@ -63,4 +63,17 @@ export const inputSchema = ({ timeout, maxTimeout }: Limits) => ({
     reset: { type: 'boolean', description: 'Start a fresh interpreter first' },
   },
   required: ['code'],
+})
+
+/** The tool's entry in the list that the model gets. */
+export const codeTool = (isSandboxed: boolean, limits: Limits): ToolInfo => ({
+  name: TOOL,
+  description: describeTool(isSandboxed, limits),
+  mcp: false,
+  isDeferred: false,
+  runsCode: true,
+  // Without it an added tool runs unasked. Also in a sandbox: Bash's auto-allow
+  // depends on the mode, and a project's settings can turn it on.
+  isDestructive: true,
+  inputSchema: inputSchema(limits),
 })

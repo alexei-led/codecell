@@ -1,11 +1,18 @@
 import type { Language, Outcome } from '../types'
 
 const TITLE = 60
-// Tab and newline are the only control characters a drawing takes.
-// biome-ignore lint/suspicious/noControlCharactersInRegex: matching them is the point
-export const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f]/g
+// A drawing with one of these is refused whole. Tab and newline are fine. The last two
+// ranges are direction marks, which can make a title read as something else.
+const UNSAFE =
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: matching them is the point
+  /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g
 
-export const linesOf = (text: string) => text.replace(CONTROL, '').trimEnd().split('\n')
+/** Text from code or a program, safe to draw. */
+export const linesOf = (text: string) => text.replace(UNSAFE, '').trimEnd().split('\n')
+
+/** The same on one line, for a title or a name. */
+export const lineOf = (text: string) =>
+  text.replace(UNSAFE, '').replace(/\s+/g, ' ').trim()
 
 export const short = (language: Language) => (language === 'python' ? 'py' : 'ts')
 
@@ -25,7 +32,7 @@ export function titleOf(title: string | undefined, code: string) {
   const lines = code.split('\n').map(line => line.trim())
   const first = lines.find(line => line && !/^(import|from|#|\/\/)/.test(line))
 
-  return (title?.trim() || first || lines[0] || '').slice(0, TITLE)
+  return lineOf(title?.trim() || first || lines[0] || '').slice(0, TITLE)
 }
 
 /** How a call ended, in a word or two. Nothing for one that ended well. */

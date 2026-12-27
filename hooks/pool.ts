@@ -23,18 +23,15 @@ export async function drop($: EngineInterface, key: string) {
 async function settleCell($: EngineInterface, key: string) {
   const kernel = kernels.get(key)
 
-  if (!kernel?.isBusy) return
-
-  const settled = await settle($, kernel)
-
-  if (settled === 'gone') await drop($, key)
-  if (settled !== 'kept') lostState.set(key, 'restarted')
+  if (!kernel?.isBusy || (await settle($, kernel))) return
+  await drop($, key)
+  lostState.set(key, 'restarted')
 }
 
 type Wanted = {
   language: Language
   agentId?: string
-  isSandboxed: boolean
+  sandbox: string | undefined
   reset?: boolean
 }
 
@@ -45,7 +42,7 @@ type Wanted = {
 export async function acquire(
   $: EngineInterface,
   options: PluginOptions,
-  { language, agentId, isSandboxed, reset }: Wanted,
+  { language, agentId, sandbox, reset }: Wanted,
 ): Promise<Kernel> {
   const key = keyOf(agentId, language)
 
@@ -53,8 +50,8 @@ export async function acquire(
   await settleCell($, key)
 
   let kernel = kernels.get(key)
-  // Started before the user turned the sandbox on.
-  const isExposed = isSandboxed && kernel?.isSandboxed === false
+  // Started before the user turned the sandbox on or changed its settings.
+  const isExposed = sandbox !== undefined && kernel?.sandbox !== sandbox
 
   if (kernel && (reset || isExposed)) {
     await drop($, key)
@@ -62,7 +59,7 @@ export async function acquire(
     if (!reset) lostState.set(key, 'restarted')
   }
   if (!kernel) {
-    kernel = await openKernel($, options, { language, isSandboxed, agentId })
+    kernel = await openKernel($, options, { language, sandbox, agentId })
     kernels.set(key, kernel)
   }
   return kernel

@@ -67,6 +67,10 @@ export async function runCell(
         return message
       }
     }
+  } catch (error) {
+    // An abort is the caller's to report. Anything else: the kernel is gone.
+    if (signal.aborted) throw error
+    return undefined
   } finally {
     signal.removeEventListener('abort', cut)
     cut()

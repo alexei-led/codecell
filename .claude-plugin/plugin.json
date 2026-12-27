@@ -24,8 +24,8 @@
     "bun": {
       "type": "string",
       "title": "Bun command",
-      "description": "Runs TypeScript and JavaScript. --no-install keeps it from fetching packages",
-      "default": "bun --no-install"
+      "description": "Runs TypeScript and JavaScript. --no-install keeps it from fetching packages, --no-env-file from loading the project's .env files",
+      "default": "bun --no-install --no-env-file"
     },
     "timeout": {
       "type": "number",

@@ -236,7 +236,9 @@ def main():
     global _cell
     _redirect_standard_streams()
     signal.signal(signal.SIGINT, _on_interrupt)
-    sys.path[0] = ""  # import the project's modules, not the kernel's folder
+    # Import the project's modules, not the kernel's folder. PYTHONSAFEPATH asks for neither.
+    if not getattr(sys.flags, "safe_path", False):
+        sys.path[0] = ""
     sys.dont_write_bytecode = True  # no __pycache__ in the project
     threading.Thread(target=_read_requests, daemon=True).start()
     _send({"type": "ready", "output": _capture.name if _is_job else None})

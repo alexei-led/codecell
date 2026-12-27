@@ -13,7 +13,7 @@ export function fakeKernel(on: On, tool: string, input: Record<string, unknown>)
   const sandbox = { enabled: true }
   const call = { tool, input }
   // `fails`: the process does not start. `dies`: it exits under a cell.
-  // `loses`: an interrupted cell takes its variables with it, as on Bun.
+  // `loses`: a cell's end takes the variables with it.
   const process = { fails: false, dies: false, loses: false }
   const opened: ('in sandbox' | 'free')[] = []
   const timeouts: number[] = []
@@ -48,7 +48,7 @@ export function fakeKernel(on: On, tool: string, input: Record<string, unknown>)
         ok: !stopped,
         output: message.error ?? message.text ?? 'Stopped.',
         stopped,
-        lost: stopped !== undefined && process.loses,
+        lost: process.loses,
       })
 
       // Late, so that it goes to the latest read: after an abort, the earlier

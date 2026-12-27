@@ -1,11 +1,9 @@
 flowchart TD
     A[Model calls Code] --> B{Deny rule or hook for Code?}
     B -- yes --> X[Refused: code does not run]
-    B -- no --> C{Sandbox lets Bash run unasked?}
-    C -- yes --> R[The code runs]
-    C -- no --> D{Allow rule, auto mode classifier, or your approval in the dialog}
+    B -- no --> D{Allow rule, auto mode classifier, or your approval in the dialog}
     D -- no --> X
-    D -- yes --> R
+    D -- yes --> R[The code runs]
     R --> E[tool or bash call in the code]
     E --> F[Made as the agent's own call: $.agent.call]
     F --> G{Deny rules, allow rules, classifier or dialog}

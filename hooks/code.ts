@@ -119,12 +119,12 @@ export async function runCode(
   const { options, limits } = setup
   const { code, language = 'python', timeout, background, reset, agentId } = e
   const key = keyOf(agentId, language)
-  const { isOn: isSandboxed } = await readSandbox($)
+  const sandbox = await readSandbox($)
   const run: Run = runs.get(key) ?? { id: e.tool_use_id, usage: {} }
   const startedAt = Date.now()
 
   run.startedAt = startedAt
-  run.usage.isSandboxed = isSandboxed
+  run.usage.isSandboxed = sandbox !== undefined
 
   if (background) {
     if (agentId)
@@ -141,7 +141,7 @@ export async function runCode(
         language,
         code,
         startedAt,
-        isSandboxed,
+        sandbox,
         timeout: limitFor(limits, timeout, true),
         usage: run.usage,
       })
@@ -159,7 +159,7 @@ export async function runCode(
   let kernel: Kernel
 
   try {
-    kernel = await acquire($, options, { language, agentId, isSandboxed, reset })
+    kernel = await acquire($, options, { language, agentId, sandbox, reset })
   } catch (error) {
     if (next.signal.aborted) return { deny: 'Interrupted.' }
     return noStart(setup, language, describe(error))
@@ -186,14 +186,14 @@ export async function runCode(
     Object.assign(run.usage, {
       outcome: outcomeOf(done),
       printedBytes: done?.size,
-      isSandboxed: kernel.isSandboxed,
+      isSandboxed: kernel.sandbox !== undefined,
       ...inner(tally),
     })
     run.refused = tally.refused
-    if (done === undefined) {
-      await drop($, key)
+    if (!done || done.lost) await drop($, key)
+    if (!done) {
       return {
-        deny: `The ${language} process exited and its variables are lost. ${kernel.errors}`.trim(),
+        deny: `The ${language} process exited and its variables are lost. The next call starts a new one. ${kernel.errors}`.trim(),
       }
     }
 
@@ -211,7 +211,8 @@ export async function runCode(
     return { result: `${note}${done.output.trimEnd() || '(no output)'}${ending}` }
   } catch (error) {
     if (next.signal.aborted) return { deny: 'Interrupted.' }
+    // Thrown, the engine would tell the model that no hook answered.
     await drop($, key)
-    throw error
+    return { deny: `The call failed: ${describe(error)}` }
   }
 }
