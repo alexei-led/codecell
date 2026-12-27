@@ -14,11 +14,14 @@ import {
   openSync,
   readSync,
   utimesSync,
+  writeFileSync,
   writeSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 
 const OUTPUT_LIMIT = 30_000 // bytes returned to the model per cell
+// Bytes of a cut output that go to a file: an endless loop prints more.
+const WHOLE_LIMIT = 10_000_000
 
 const outputPath = process.env.CODECELL_OUTPUT!
 const isJob = Boolean(process.env.CODECELL_JOB)
@@ -46,15 +49,42 @@ function read(from: number, length: number) {
   return bytes.toString('utf8', 0, readSync(captured, bytes, 0, length, from))
 }
 
+/**
+ * The start and the end of a long output. All of it goes to a file, `name`, unless
+ * there is none: the folder it would be in goes with the kernel.
+ */
+function shorten(size: number, name?: string) {
+  const half = OUTPUT_LIMIT / 2
+  let cut = `${size - 2 * half} bytes cut`
+
+  if (name && size <= WHOLE_LIMIT)
+    try {
+      const whole = `${tmpdir()}/${name}`
+      const bytes = Buffer.alloc(size)
+      const lineAt = (end: number) => {
+        let line = 1
+
+        for (let at = 0; at < end; at++) if (bytes[at] === 10) line++
+        return line
+      }
+
+      readSync(captured, bytes, 0, size, 0)
+      writeFileSync(whole, bytes)
+      cut += `, lines ${lineAt(half)} to ${lineAt(size - half - 1)}. All of it is in ${whole}: search that, do not run the code again`
+    } catch {
+      // The cell can have deleted the folder.
+    }
+  return `${read(0, half)}\n... [${cut}] ...\n${read(size - half, half)}`
+}
+
 function finish(ok: boolean, end?: { note: string; stopped?: Stopped }) {
   if (!cell) return
 
   const { size } = fstatSync(captured)
-  const half = OUTPUT_LIMIT / 2
   const text =
     size <= OUTPUT_LIMIT
       ? read(0, size)
-      : `${read(0, half)}\n... [${size - 2 * half} bytes cut; print less] ...\n${read(size - half, half)}`
+      : shorten(size, end || isJob ? undefined : `cell-${cell.id}.txt`)
 
   ftruncateSync(captured, 0)
   send({

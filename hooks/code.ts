@@ -1,7 +1,7 @@
 import type { MatchedHook, PluginOptions } from 'claude-code'
 import type { Language } from '../types'
 import { startJob } from './background'
-import { emptyTally, type Tally } from './bridge'
+import { cutNote, emptyTally, type Tally } from './bridge'
 import { runCell } from './cell'
 import type { Job } from './jobs'
 import { describe, type Kernel, lastWords, readSandbox } from './kernel'
@@ -244,7 +244,9 @@ export async function runCode(
         ? ''
         : '\n(What ran before the error stays. Fix it and run only the rest.)'
 
-    return { result: `${note}${done.output.trimEnd() || '(no output)'}${ending}` }
+    const output = done.output.trimEnd() || '(no output)'
+
+    return { result: `${note}${output}${cutNote(tally)}${ending}` }
   } catch (error) {
     if (next.signal.aborted) return { deny: 'Interrupted.' }
     // Thrown, the engine would tell the model that no hook answered.

@@ -18,50 +18,38 @@ declare module 'claude-code' {
 
 // The same text with and without a sandbox: a conversation keeps the one it started with.
 const describeTool = (
-  limits: Limits,
   when: string,
   runtimes: string,
-) => `Run Python, or TypeScript and JavaScript, in a persistent session. Variables, imports and functions stay between calls; the value of the last expression is printed.
+) => `Run Python, or TypeScript and JavaScript (Bun), in a persistent session: variables, imports and functions stay between calls, one set for each language, and the value of the last expression is printed.
 
 ${when}
 
-Write this code to run, not to maintain: lean and fast, not minified. No comments, docstrings or type annotations. Short names, but distinct where a later call reads them. Modern syntax and built-ins; no wrappers, and no checks for what cannot happen. Let errors raise, and catch one only to carry on. Read data once. Print bare values without banners. Correct and safe come before short: quote data that goes into a command. Files that you write into the project follow its style instead.
+Write terse throwaway code: no comments or wrappers, and print bare values. Quote data that goes into a command. Files that you write into the project follow its style instead.
 
 In the code:
-- language "python" runs in the project's uv environment when there is one, so installed dependencies import. "ts" runs TypeScript or JavaScript on Bun, with top-level await and the project's node_modules. Each language has its own variables.${runtimes && `\n- ${runtimes}`}
-- Built in: both have JSON and SQLite. python also has CSV and statistics, and TOML from 3.11. Bun also parses YAML and TOML, and has Glob and fetch.
+- bash(command) and tool(name, input) run Claude Code tools under the session's permission rules, return text with the structured result in .data, and raise ToolError on a refusal or failure. python: tool("Read", file_path=path).data["file"]["content"]. ts: (await tool("Read", { file_path })).data.file.content. Run independent calls in parallel: ThreadPoolExecutor or Promise.all.
+- Run every shell command with bash(), never with subprocess or os.system: rules and hooks see only bash(). Change files with tool("Read"), then tool("Edit") or tool("Write"), not open(), so the user sees a diff; only for one same change in many files write them directly, then print git diff --stat.
+- Permission rules do not see plain code: never use it to read, change or send what a rule or the user has denied, and go through tool() and bash() where a rule may apply. With the sandbox on, its outside writes and network fail: use bash().
+- python runs in the project's uv environment when there is one, ts with its node_modules. Install nothing, and put nothing in the project that the user did not ask for. Temporary files go to tempfile.gettempdir() or os.tmpdir().${runtimes && `\n- ${runtimes}`}
+- Built in: JSON and SQLite; in python also CSV and statistics; in ts also YAML, TOML and Glob.
 - After Esc or the time limit, python usually keeps its variables and ts loses them.
-- The standard library works directly (files, JSON, sqlite) in the session's working directory. Permission rules do not see what plain code does. Never use it to read, change or send what a rule or the user has denied; go through tool() and bash() where a rule may apply. If the user has the sandbox on, writes outside the working directory and most network access fail in plain code: use bash() for those.
-- bash(command) runs Claude Code's Bash tool, and tool(name, input) runs any other, such as Read, Edit or mcp__server__name. The session's permission rules apply. Each returns the tool's text, with the structured result in .data, and raises ToolError when the call is refused or fails. In python the input is keyword arguments: tool("Read", file_path=...). In ts both are async and the input is an object: await tool("Read", { file_path }).
-- Run every shell command with bash(), never with subprocess or os.system: rules and hooks see only bash(). To change files from code, call tool("Read") and tool("Edit") or tool("Write"), not open(), so the user sees a diff; only for one same change in many files write them directly, then print git diff --stat.
-- Write temporary files to tempfile.gettempdir() or os.tmpdir(): a folder of this session's own, deleted at its end. Put nothing in the project that the user did not ask for, and do not install packages: use the standard library or what the project has.
-- Do not run many independent commands or tool calls one by one: use ThreadPoolExecutor or Promise.all.
-- background: true is for work of minutes. It runs in a fresh interpreter, without your variables, for up to ${limits.backgroundTimeout} seconds, and returns at once; a message brings the output. jobs() lists what runs, stop(id) ends one.`
+- background: true returns at once and runs without your variables; a message brings the output. jobs() lists the runs, stop(id) ends one.`
 
 const inputSchema = ({ timeout, maxTimeout, backgroundTimeout }: Limits) => ({
   type: 'object',
   properties: {
     title: {
       type: 'string',
-      description:
-        'Always give it: what the code does, in 3 to 8 plain words. The user reads this, not the code',
+      description: 'Always give it: 3 to 8 plain words that the user reads',
     },
     // Before the code, so that a card drawn while the call is written can name the language.
-    language: {
-      type: 'string',
-      enum: ['python', 'ts'],
-      description:
-        'The language of code: choose what fits the task and the project. ts also runs plain JavaScript',
-    },
-    code: { type: 'string', description: 'Source to run' },
+    language: { type: 'string', enum: ['python', 'ts'] },
+    code: { type: 'string' },
     timeout: {
       type: 'number',
-      description: `Seconds of running time, not counting tool calls. Default ${timeout}, at most ${maxTimeout}. In the background both are ${backgroundTimeout}`,
+      description: `Seconds, not counting tool calls. Default ${timeout}, at most ${maxTimeout}; in the background ${backgroundTimeout}`,
     },
-    background: {
-      type: 'boolean',
-      description: 'Run in a fresh interpreter and return at once',
-    },
+    background: { type: 'boolean' },
     reset: { type: 'boolean', description: 'Start a fresh interpreter first' },
   },
   required: ['language', 'code'],
@@ -70,7 +58,7 @@ const inputSchema = ({ timeout, maxTimeout, backgroundTimeout }: Limits) => ({
 /** The tool's entry in the list that the model gets. `when`: when to use it. */
 export const codeTool = (limits: Limits, when: string, runtimes = ''): ToolInfo => ({
   name: TOOL,
-  description: describeTool(limits, when, runtimes),
+  description: describeTool(when, runtimes),
   mcp: false,
   isDeferred: false,
   runsCode: true,

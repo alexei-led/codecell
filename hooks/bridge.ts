@@ -35,6 +35,8 @@ export type Tally = {
   waitedMs: number
   last?: string
   refused?: string
+  /** Commands whose output reached the code without a part of it. */
+  cut: Set<string>
   /** What Edit and Write changed, by path. A new file has no hunks. */
   edited: Map<string, Hunk[]>
   /** Commands that asked to run outside the sandbox. */
@@ -50,7 +52,14 @@ export const emptyTally = (): Tally => ({
   waitedMs: 0,
   edited: new Map(),
   unsandboxed: 0,
+  cut: new Set(),
 })
+
+/** Tells the model that its code did not get all of an output. */
+export const cutNote = ({ cut }: Tally) =>
+  cut.size > 0
+    ? `\n(${[...cut].join(', ')}: Claude Code cut the output before the code got it, so a search of it can miss things. To get all of it, end a command that fails with "; true", or send the output to a file and read that.)`
+    : ''
 
 /**
  * How long the cell has waited on tools. Its time limit leaves this out, and calls
@@ -111,7 +120,15 @@ export async function runTool(
   }
   // Not a refused one: its name can be any text, and these go to the usage records.
   tally.calls[tool] = (tally.calls[tool] ?? 0) + 1
-  if (ran.isError) return { error: ran.text ?? 'the tool failed' }
+  if (ran.isError) {
+    // Code that searches such an output finds a part and takes it for all of it.
+    if (
+      tool === 'Bash' &&
+      /^\.\.\. \[\d+ characters truncated\] \.\.\.$/m.test(ran.text ?? '')
+    )
+      tally.cut.add(brief(tool, input))
+    return { error: ran.text ?? 'the tool failed' }
+  }
   if (tool === 'Edit' || tool === 'Write') {
     const path = String(input.file_path)
     const { structuredPatch = [] } = (ran.result ?? {}) as { structuredPatch?: Hunk[] }
@@ -120,12 +137,20 @@ export async function runTool(
   }
 
   // Set when the text is only the start of a long output: the kernel reads the rest
-  // from the file. Claude Code's published types do not have these two fields, so
-  // this is the one place that reads them.
-  const { persistedOutputPath: saved, persistedOutputSize } = (ran.result ?? {}) as {
+  // from the file. Or the rest could not be saved, and the code gets the start only.
+  // Claude Code's published types do not have these fields, so this is the one place
+  // that reads them.
+  const {
+    persistedOutputPath: saved,
+    persistedOutputSize,
+    unsavedOutputNote,
+  } = (ran.result ?? {}) as {
     persistedOutputPath?: string
     persistedOutputSize?: number
+    unsavedOutputNote?: string
   }
+
+  if (unsavedOutputNote) tally.cut.add(brief(tool, input))
 
   tally.chars += persistedOutputSize ?? ran.text?.length ?? 0
   return { text: ran.text, data: ran.result, saved }

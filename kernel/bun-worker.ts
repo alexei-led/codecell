@@ -10,7 +10,12 @@ const calls = new Map<number, (reply: Reply) => void>()
 let callId = 0
 let isRunning = false
 
-type Reply = { text?: string; data?: unknown; error?: string; saved?: string }
+type Reply = {
+  text?: string
+  data?: { stdout?: string }
+  error?: string
+  saved?: string
+}
 
 /** A Claude Code tool call was refused or failed. */
 class ToolError extends Error {
@@ -30,6 +35,9 @@ async function tool(name: string, input: Record<string, unknown> = {}) {
 
   if (reply.error != null) throw new ToolError(`${name}: ${reply.error}`)
   const text = reply.saved ? await Bun.file(reply.saved).text() : (reply.text ?? '')
+
+  // It came cut, as the text did.
+  if (reply.saved && reply.data?.stdout !== undefined) reply.data.stdout = text
 
   // Reads as the tool's text; `.data` is its structured result.
   return Object.assign(new String(text), { data: reply.data })

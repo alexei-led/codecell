@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.5 (2026-12-27)
+
+- When a command in `bash()` fails, Claude Code gives the code only about 10,000 characters of its output, without the middle. The result now says so. Before, a search for failed tests could find two of five and look complete. It also says so when Claude Code could not save a long output to disk and the code got only its start.
+- `.data["stdout"]` of a long output holds all of it, as the text of the call does. It was cut.
+- Output over 30,000 bytes is still cut in the middle, but the result now names the lines that were cut and a file that holds all of it, up to 10 MB.
+- Python takes a tool call as it is written in TypeScript: `await tool("Read", {"file_path": p})`, `await bash("make", {"timeout": 600000})`. A result has `.text`, and its data also without `.data`: `r.stdout`, `r["file"]`. Top-level `await` works for other code too.
+- The text of the tool is shorter: at the default `use` level the mod adds about 1,200 tokens to a request, down from about 1,660.
+
 ## 0.5.4 (2026-12-27)
 
 - New option `use`: how much Claude is told to use `Code`, with the levels `low`, `balanced`, `high` and `max`. The default is `balanced`: `Code` for loops, parsing, counts, joins, many similar calls, several edits with their check, and long output; Bash for plain commands, Read for files, Edit for a single change. For the text of 0.5.3, set `use` to `high`.
