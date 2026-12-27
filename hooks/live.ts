@@ -7,7 +7,7 @@ import {
   update,
 } from 'claude-code'
 import type { Call, Language, Outcome, View } from '../types'
-import type { Tally } from './bridge'
+import { type Tally, waitedMs } from './bridge'
 import { listJobs } from './jobs'
 import { idle } from './pool'
 import { clock, ENDINGS, plural, short } from './text'
@@ -45,6 +45,8 @@ type Running = {
   title: string
   language: Language
   startedAt: number
+  execAt: number
+  limit: number
   tally?: Tally
 }
 
@@ -99,6 +101,8 @@ export async function publish($: EngineInterface) {
       startedAt: running.startedAt,
       calls: Object.values(running.tally?.calls ?? {}).reduce((a, b) => a + b, 0),
       last: running.tally?.last,
+      limit: running.limit,
+      codeMs: now - running.execAt - (running.tally ? waitedMs(running.tally, now) : 0),
     },
     jobs: listJobs(),
     idle: idle(),
@@ -197,6 +201,7 @@ export async function keep($: EngineInterface, usage: Usage, finished: Finished)
     calls: Object.values(innerCalls ?? {}).reduce((a, b) => a + b, 0),
     keptChars: innerChars,
     note: refused,
+    tools: innerCalls,
   }
 
   recent = [ended, ...recent].slice(0, RECENT)

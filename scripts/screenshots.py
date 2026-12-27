@@ -4,13 +4,14 @@
 # ///
 """Takes the screenshots in docs/assets/ from a real Claude Code session.
 
-    uv run scripts/screenshots.py            # run a session (4 Haiku turns), then render
+    uv run scripts/screenshots.py            # run a session (5 Haiku turns), then render
     uv run scripts/screenshots.py --render   # render again from the last captured screens
 
 The session runs in a pty, in a synthetic demo folder with its own settings, so no user
 plugins or status line show. Only the rows below the welcome header are drawn: the header
 holds the account plan and the folder's path. Look at each image before you commit it.
-Needs rsvg-convert and the JetBrains Mono font (a Nerd Font build works too).
+Needs rsvg-convert, ffmpeg for the animated tour, and the JetBrains Mono font (a Nerd
+Font build works too).
 """
 
 import contextlib
@@ -28,6 +29,7 @@ import sys
 import tempfile
 import termios
 import time
+import venv
 from pathlib import Path
 from xml.sax.saxutils import escape
 
@@ -47,6 +49,8 @@ def make_demo(folder):
     (folder / "build").mkdir()
     (folder / ".claude").mkdir()
     (folder / "build" / "old.log").write_text("old build output\n")
+    # The pane then names the project's Python, as in a uv project.
+    venv.create(folder / ".venv", symlinks=True)
     for n, service in enumerate(["api", "auth", "billing", "search"]):
         lines = [
             f"2026-03-01T10:{i % 60:02d}:00Z {service} GET /v1/items/{i} "
@@ -186,6 +190,11 @@ def capture():
         s.click(r"▸ show code")
         s.snapshot("call")
         s.turn(
+            "In one Code call with language ts: read logs/api.log with await tool('Read', {file_path}) and "
+            "print how many lines it has. Keep the code under 5 lines. Then answer in one short sentence.",
+            r"ts · \d+ line",
+        )
+        s.turn(
             "Call the Code tool with background set to true and this code, then answer 'Started.': "
             "for i in range(90): print('check', i, flush=True); __import__('time').sleep(2)",
             r"Started job1",
@@ -197,12 +206,27 @@ def capture():
         s.wait(r"running 00:0[5-9]")
         s.snapshot("running")
         s.type("/codecell")
-        s.wait(r"\[ 1 Now")
+        s.wait(r"▌codecell")
+        s.wait(r"Claude Code \d")  # the versions have been checked
         s.snapshot("pane")
+        # The tour of the pane: the same frame as Home, then each other tab.
+        s.snapshot("tour-1")
+        for n, (key, shows) in enumerate([("2", r"│ Calls "), ("3", r"│ Tools "), ("4", r"Time limits")]):
+            os.write(s.fd, key.encode())
+            s.wait(shows)
+            s.snapshot("runtimes" if key == "3" else "settings" if key == "4" else "calls")
+            s.snapshot(f"tour-{n + 2}")
+        os.write(s.fd, b"1")
+        s.pump(2)
         os.write(s.fd, b"x")  # stop the background run
         s.pump(2)
         os.write(s.fd, b"\x1b")
         s.pump(30)
+        os.write(s.fd, b"/codecell s")
+        s.wait(r"set maxTimeout")
+        s.snapshot("typeahead")
+        os.write(s.fd, b"\x7f" * 15)
+        s.pump(1)
         s.turn(
             "In one Code call, try bash('rm build/old.log'), catch ToolError and print it. "
             "Do not retry. Then answer in one short sentence.",
@@ -244,7 +268,11 @@ def mix(a, b, part):
     return "#" + "".join(f"{round(pick(a, i) * part + pick(b, i) * (1 - part)):02x}" for i in (1, 3, 5))
 
 
-def render(name, rows, title):
+# The rounded corners of a box: which way its line goes across, and down.
+CORNERS = {"╭": (1, 1), "╮": (-1, 1), "╰": (1, -1), "╯": (-1, -1)}
+
+
+def render(name, rows, title, png=None, zoom=2):
     width = COLS * CW + 2 * PAD
     height = BAR + len(rows) * LH + 2 * PAD - 8
     out = [
@@ -275,6 +303,20 @@ def render(name, rows, title):
                         f'height="1" fill="{fg}"/>'
                     )
                     continue
+                if char == "│":
+                    out.append(
+                        f'<rect x="{PAD + x * CW + CW / 2 - 0.5:.1f}" y="{top}" width="1" '
+                        f'height="{LH + 0.3}" fill="{fg}"/>'
+                    )
+                    continue
+                if char in CORNERS:
+                    across, down = CORNERS[char]
+                    mx, my = PAD + x * CW + CW / 2, top + LH / 2 + 0.5
+                    out.append(
+                        f'<path d="M{mx + across * CW / 2:.1f} {my:.1f}H{mx + across * 4:.1f}Q{mx:.1f} {my:.1f} '
+                        f'{mx:.1f} {my + down * 4:.1f}V{my + down * LH / 2:.1f}" fill="none" stroke="{fg}"/>'
+                    )
+                    continue
                 if char == "⏺":
                     out.append(f'<circle cx="{PAD + x * CW + 4:.1f}" cy="{top + LH / 2 + 0.5:.1f}" r="4" fill="{fg}"/>')
                     continue
@@ -284,8 +326,8 @@ def render(name, rows, title):
     out.append("</svg>")
     svg = WORK / f"{name}.svg"
     svg.write_text("\n".join(out))
-    png = OUT / f"screen-{name}.png"
-    subprocess.run(["rsvg-convert", "-z", "2", "-o", str(png), str(svg)], check=True)
+    png = png or OUT / f"screen-{name}.png"
+    subprocess.run(["rsvg-convert", "-z", str(zoom), "-o", str(png), str(svg)], check=True)
     print(png, png.stat().st_size)
 
 
@@ -293,8 +335,9 @@ def plain(row):
     return "".join(cell[0] for cell in row).rstrip()
 
 
-def crop(rows, start, end=None):
-    """From the last row that matches `start` to the next one that matches `end`, or the last text."""
+def crop(rows, start, end=None, above=0):
+    """From the last row that matches `start`, or `above` rows over it, to the next one that
+    matches `end`, or the last text."""
     rows = [row for row in rows if not MODE_LINE.search(plain(row))]
     # Fullscreen keeps the prompt at the bottom: of several empty rows, one stays.
     rows = [row for i, row in enumerate(rows) if plain(row) or (i and plain(rows[i - 1]))]
@@ -305,26 +348,62 @@ def crop(rows, start, end=None):
         last = next(i for i in range(first + 1, len(lines)) if re.search(end, lines[i]))
     while last > first and not lines[last - 1]:
         last -= 1
-    return rows[first:last]
+    return rows[first - above : last]
 
 
 # Claude Code's own line under the prompt.
 MODE_LINE = re.compile(r"INSERT|mode on|for agents|for shortcuts|^ +\d+ tokens$")
-# name: (first row, the row to stop before, window title)
+# name: (first row, the row to stop before, window title, rows above the first)
+PANE = r"▌codecell"  # the pane's first row, under its frame
 SHOTS = {
-    "call": (r"^❯ In one Code call", r"^─{10}", "Claude Code — one Code call"),
-    "running": (r"^❯ In one Code call", None, "Claude Code — a call that runs"),
-    "pane": (r"^╭─", None, "Claude Code — /codecell"),
-    "refused": (r"^❯ In one Code call", None, "Claude Code — a refused inner call"),
+    "call": (r"^❯ In one Code call", r"^─{10}", "Claude Code — one Code call", 0),
+    "running": (r"^❯ In one Code call", None, "Claude Code — a call that runs", 0),
+    "pane": (PANE, None, "Claude Code — /codecell", 1),
+    "runtimes": (PANE, None, "Claude Code — runtimes and versions", 1),
+    "settings": (PANE, None, "Claude Code — settings", 1),
+    "refused": (r"^❯ In one Code call", None, "Claude Code — a refused inner call", 0),
 }
+# The animated tour: the pane's tabs, then the command at the prompt.
+TOUR = [
+    ("tour-1", "Home: what runs, and on which versions"),
+    ("tour-2", "Calls: what Claude ran"),
+    ("tour-3", "Runtimes: versions and tools"),
+    ("tour-4", "Settings: change options in place"),
+    ("typeahead", "The same options at the prompt: /codecell set …"),
+]
+SECONDS = 2.6  # for each frame
+
+
+def load(name):
+    return json.loads((WORK / f"{name}.json").read_text())
+
+
+def tour():
+    # The last frame is not the pane: it starts at the typeahead's first row.
+    starts = {"typeahead": (r"status\s+What runs", 1)}
+    frames = []
+    for name, _ in TOUR:
+        start, above = starts.get(name, (PANE, 1))
+        frames.append(crop(load(name), start, above=above))
+    height = max(map(len, frames))
+    blank = [[" ", "default", "default", False, False, False, False]] * COLS
+    for n, (rows, (name, title)) in enumerate(zip(frames, TOUR, strict=True)):
+        padded = rows + [blank] * (height - len(rows))
+        render(name, padded, title, png=WORK / f"frame-{n}.png", zoom=1)
+    gif = OUT / "screen-tour.gif"
+    filters = "split[a][b];[a]palettegen=max_colors=96[p];[b][p]paletteuse=dither=none"
+    read = ["ffmpeg", "-v", "error", "-y", "-framerate", f"1/{SECONDS}", "-i", str(WORK / "frame-%d.png")]
+    subprocess.run([*read, "-vf", filters, "-loop", "0", str(gif)], check=True)
+    print(gif, gif.stat().st_size)
 
 
 def main():
     if "--render" not in sys.argv:
         capture()
     OUT.mkdir(parents=True, exist_ok=True)
-    for name, (start, end, title) in SHOTS.items():
-        render(name, crop(json.loads((WORK / f"{name}.json").read_text()), start, end), title)
+    for name, (start, end, title, above) in SHOTS.items():
+        render(name, crop(load(name), start, end, above), title)
+    tour()
 
 
 if __name__ == "__main__":

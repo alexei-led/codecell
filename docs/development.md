@@ -51,9 +51,9 @@ uv run scripts/usage.py --days 7 --by model
 
 The pictures in `docs/assets/` describe what the code does. Change them together with the code.
 
-| Command                         | Writes                                                    | Needs                                      |
-| ------------------------------- | --------------------------------------------------------- | ------------------------------------------ |
-| `uv run scripts/diagrams.py`    | the hero and the three diagrams, light and dark           | standard library                           |
-| `uv run scripts/screenshots.py` | the four screenshots, from a real session (4 Haiku turns) | `rsvg-convert` and the JetBrains Mono font |
+| Command                         | Writes                                                                 | Needs                                                |
+| ------------------------------- | ---------------------------------------------------------------------- | ---------------------------------------------------- |
+| `uv run scripts/diagrams.py`    | the hero, the call flow and the three diagrams, light and dark         | standard library                                     |
+| `uv run scripts/screenshots.py` | six screenshots and the pane tour, from a real session (5 Haiku turns) | `rsvg-convert`, `ffmpeg` and the JetBrains Mono font |
 
 Look at each screenshot before you commit it. The Mermaid sources of the diagrams are in `docs/assets/src/`. Each picture in the Markdown pages has an HTML comment with the same facts as text. Change the comment with the picture.

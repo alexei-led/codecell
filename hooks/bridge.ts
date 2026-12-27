@@ -20,11 +20,29 @@ export type Tally = {
   calls: Record<string, number>
   chars: number
   ms: number
+  /** Calls under way, when the first began, and the time such spells came to. */
+  pending: number
+  since: number
+  waitedMs: number
   last?: string
   refused?: string
 }
 
-export const emptyTally = (): Tally => ({ calls: {}, chars: 0, ms: 0 })
+export const emptyTally = (): Tally => ({
+  calls: {},
+  chars: 0,
+  ms: 0,
+  pending: 0,
+  since: 0,
+  waitedMs: 0,
+})
+
+/**
+ * How long the cell has waited on tools. Its time limit leaves this out, and calls
+ * that overlap count once, as in the kernel.
+ */
+export const waitedMs = ({ pending, since, waitedMs }: Tally, now: number) =>
+  waitedMs + (pending > 0 ? now - since : 0)
 
 // Not a tool's own arguments: `consent` would speak for the user.
 const RESERVED = ['tool', 'tool_use_id', 'agentId', 'consent', 'requestMeta']
@@ -59,13 +77,17 @@ export async function runTool(
   const startedAt = Date.now()
 
   tally.last = brief(tool, input)
+  if (tally.pending++ === 0) tally.since = startedAt
 
   // A hook's refusal rejects. A rule's or the user's resolves.
   const ran = await $.agent
     .call({ tool, input, agentId }, { signal })
     .catch(error => ({ deny: describe(error) }))
 
-  tally.ms += Date.now() - startedAt
+  const endedAt = Date.now()
+
+  tally.ms += endedAt - startedAt
+  if (--tally.pending === 0) tally.waitedMs += endedAt - tally.since
   if (ran.deny !== undefined) {
     if (!signal.aborted) tally.refused = brief(tool, input)
     return { error: ran.deny }

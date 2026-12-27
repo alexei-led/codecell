@@ -1,6 +1,7 @@
 #!/bin/sh
 # Writes .claude-plugin/types/ where no interactive session did, as in CI: the declarations
-# Anthropic publishes, and the one built-in tool input this mod reads. Never overwrites.
+# Anthropic publishes, and the built-in tool inputs that the mod and its tests read.
+# Never overwrites.
 set -eu
 dir=.claude-plugin/types
 [ -f "$dir/tsconfig.json" ] && exit 0
@@ -13,6 +14,7 @@ cat >"$dir/claude-code-tools/index.d.ts" <<'EOF'
 declare module 'claude-code' {
   interface BuiltinToolInputs {
     Bash: { command: string; description?: string; timeout?: number; run_in_background?: boolean }
+    AskUserQuestion: { questions: { question: string }[] }
   }
 }
 EOF

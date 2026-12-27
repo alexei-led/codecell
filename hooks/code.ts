@@ -205,6 +205,9 @@ export async function runCode(
       title: titleOf(e.title, code),
       language,
       startedAt,
+      // The interpreter is up: its clock for the limit starts now.
+      execAt: Date.now(),
+      limit,
       tally,
     })
   try {

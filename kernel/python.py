@@ -7,7 +7,8 @@ file descriptor.
 mod -> kernel  {"type": "exec", "id", "code", "timeout"} | {"type": "interrupt"}
                {"type": "result", "id", "text", "data", "saved"} | {"type": "result", "id", "error"};
                "saved" is a file with the whole text when "text" is only its start
-kernel -> mod  {"type": "ready", "output"}; "output" is a job's file, to follow its progress
+kernel -> mod  {"type": "ready", "output", "version", "path"}; "output" is a job's file, to
+               follow its progress; "version" and "path" say which interpreter runs
                {"type": "call", "id", "tool", "input"}
                {"type": "done", "id", "output", "ok", "size", "stopped", "lost"}; "size" before
                cutting, "stopped" is "timeout" or "interrupted", "lost" is true when the
@@ -24,6 +25,7 @@ import itertools
 import json
 import linecache
 import os
+import platform
 import queue
 import signal
 import sys
@@ -283,7 +285,8 @@ def main():
     sys.dont_write_bytecode = True  # no __pycache__ in the project
     gc.set_threshold(10_000, 10, 10)  # the default slows down loading many rows
     threading.Thread(target=_read_requests, daemon=True).start()
-    _send({"type": "ready", "output": _capture.name if _is_job else None})
+    ready = {"type": "ready", "output": _capture.name if _is_job else None}
+    _send(ready | {"version": platform.python_version(), "path": sys.executable})
     while True:
         cell = _cells.get()
         _keep_temp_folder()

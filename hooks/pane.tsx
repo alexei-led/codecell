@@ -6,51 +6,80 @@ import {
   read,
   update,
 } from 'claude-code'
-import type { Call, PaneState, Tab } from '../types'
-import { factsOf } from './card'
-import { stopJob } from './jobs'
+import type { PaneState, Tab } from '../types'
 import type { Limits } from './limits'
-import { clearProblem, publish, readView, textOf } from './live'
-import { resetMain, stopMain } from './pool'
-import { clock, linesOf, plural, short } from './text'
+import { readView } from './live'
+import {
+  adjusted,
+  calls,
+  help,
+  home,
+  NARROW,
+  oneCall,
+  runtimes as runtimesScreen,
+  type Screen,
+  settings,
+} from './screens'
+import { check, getManifest, readRuntimes } from './versions'
 
 export const PANE = 'codecell'
 
 const TABS: { id: Tab; label: string }[] = [
-  { id: 'now', label: 'Now' },
+  { id: 'home', label: 'Home' },
   { id: 'calls', label: 'Calls' },
-  { id: 'setup', label: 'Setup' },
+  { id: 'runtimes', label: 'Runtimes' },
+  { id: 'settings', label: 'Settings' },
 ]
 
-const KEYS = [
-  ['1 2 3 ← →', 'tabs'],
-  ['j k tab', 'next or previous item'],
-  ['enter', 'open or press the item'],
-  ['↑ ↓', 'scroll'],
-  ['b esc', 'back; esc in a list closes'],
-  ['s', 'stop the running call'],
-  ['x', 'stop the oldest job'],
-  ['r', 'reset the idle interpreters'],
-  ['d', 'dismiss a problem'],
-  ['t', 'in an open call: go to it in the transcript'],
-  ['c', 'in an open call: copy its code'],
-]
+const FOOTERS: Record<Tab, string> = {
+  home: 'j k move · enter open · ← → tabs · ? keys · esc close',
+  calls: 'j k move · enter open · ← → tabs · esc close',
+  runtimes: 'v check again · ← → tabs · ? keys · esc close',
+  settings: 'j k row · - + change · s save · z revert',
+}
 
-const shown = atom({ plugin: 'codecell', key: 'pane' } as const, { tab: 'now' })
+const shown = atom(
+  { plugin: 'codecell', key: 'pane' } as const,
+  { tab: 'home' },
+  { shape: 'pane-2' },
+)
 
 // A key hook has 50 ms, too few to wait for a read.
-let pane: PaneState = { tab: 'now' }
+let pane: PaneState = { tab: 'home' }
 // What j and k walk, in the order drawn, and the item that holds the focus.
 let items: string[] = []
 let focused: string | undefined
+// What - and + do, as the Settings tab was last drawn.
+let adjust: ((row: string, direction: 1 | -1) => Promise<void>) | undefined
 
 export async function setPane($: EngineInterface, state: PaneState) {
   pane = state
   await update($, shown, () => state)
 }
 
+/**
+ * A reload, which saving an option makes, leaves the pane on the tab it showed.
+ * A draft value that is now saved is no draft: kept, it would come back as one
+ * after a later change in /config.
+ */
+export async function restorePane($: EngineInterface, options: PluginOptions) {
+  const { draft = {}, ...state } = await read($, shown)
+  const unsaved = Object.entries(draft).filter(
+    ([name, value]) => String(options[name] ?? '') !== String(value),
+  )
+
+  await setPane($, { ...state, draft: Object.fromEntries(unsaved) })
+}
+
+/** Another tab, or another view of one. The unsaved options stay. */
+function go($: EngineInterface, state: Omit<PaneState, 'draft'>) {
+  return setPane($, { ...state, draft: pane.draft })
+}
+
 export async function openPane($: EngineInterface, tab?: Tab) {
-  if (tab) await setPane($, { tab })
+  if (tab) await go($, { tab })
+  // Versions can have changed since the last look.
+  void check($)
   return $.ui.open({
     id: PANE,
     title: 'Code',
@@ -70,14 +99,14 @@ export function pressKey($: EngineInterface, key: string): boolean {
   const { tab, callId, isHelp } = pane
 
   if (key === 'escape' && (callId || isHelp)) {
-    void setPane($, { tab })
+    void go($, { tab })
     return true
   }
   if (key === 'left' || key === 'right') {
     const at = TABS.findIndex(({ id }) => id === tab) + (key === 'left' ? -1 : 1)
     const next = TABS[at]
 
-    if (next) void setPane($, { tab: next.id })
+    if (next) void go($, { tab: next.id })
     return true
   }
   if (key === 'j' || key === 'k') {
@@ -87,29 +116,12 @@ export function pressKey($: EngineInterface, key: string): boolean {
     if (next) void $.ui.focus({ requestId: PANE, key: next })
     return true
   }
+  if (adjust && !callId && !isHelp && ['-', '+', '='].includes(key)) {
+    if (focused?.startsWith('row-')) void adjust(focused.slice(4), key === '-' ? -1 : 1)
+    return true
+  }
   return false
 }
-
-async function reset($: EngineInterface) {
-  const yes = 'Reset'
-  const answer = await $.ui
-    .ask('Reset the idle Code interpreters? Their variables are lost.', [yes, 'Keep'])
-    .catch(() => 'Keep')
-
-  if (answer !== yes) return
-  await resetMain($)
-  await publish($)
-}
-
-const time = (at: number) => {
-  const date = new Date(at)
-  const two = (n: number) => String(n).padStart(2, '0')
-
-  return `${two(date.getHours())}:${two(date.getMinutes())}`
-}
-
-const clip = (text: string, width: number) =>
-  text.length > width ? `${text.slice(0, Math.max(0, width - 1))}…` : text
 
 export async function drawPane(
   $: EngineInterface,
@@ -117,261 +129,98 @@ export async function drawPane(
   options: PluginOptions,
   limits: Limits,
 ) {
-  const { Box, Button, Code, Text } = $.ui.resolve(e)
-  const { now, cell, jobs, idle, problem, recent, isSandboxed } = await readView($)
-  const { tab, isHelp, callId } = await read($, shown)
+  const kit = $.ui.resolve(e)
+  const { Box, Button, Text } = kit
+  const view = await readView($)
+  const runtimes = await readRuntimes($)
+  const root = await $.session.root()
+  const state = await read($, shown)
+  const { isHelp, callId, draft = {} } = state
+  const tab = TABS.some(({ id }) => id === state.tab) ? state.tab : 'home'
+  const manifest = await getManifest($)
   const width = Math.max(24, e.props.bodyColumns)
-  const isActive = cell !== undefined || jobs.length > 0
+  const running = (view.cell ? 1 : 0) + view.jobs.length
 
   items = []
 
-  const item = (key: string) => {
-    items.push(key)
-    return key
-  }
-  const rule = (title: string) => (
-    <Text dimColor>{`── ${title} `.padEnd(width - 1, '─')}</Text>
-  )
-  const mark = ({ outcome }: Call) =>
-    outcome === 'interrupted' ? (
-      <Text dimColor>■</Text>
-    ) : outcome === 'ok' ? (
-      <Text color="success">✓</Text>
-    ) : (
-      <Text color="error">✗</Text>
-    )
-  const show = (id: string) => () => setPane($, { tab: 'calls', callId: id })
-  const row = (call: Call) => {
-    const start = ` ${time(call.at)} ${short(call.language)}  `
-    const end = `${(call.runMs / 1000).toFixed(1)} s`.padStart(9)
-    const room = width - start.length - end.length - 3
-
-    return (
-      <Button
-        key={item(`call-${call.id}`)}
-        plain
-        label={call.title || 'call'}
-        onPress={show(call.id)}
-      >
-        {mark(call)}
-        <Text dimColor>{start}</Text>
-        {clip(call.title, room).padEnd(room)}
-        <Text dimColor>{end}</Text>
-      </Button>
-    )
+  const screen: Screen = {
+    kit,
+    width,
+    view,
+    runtimes,
+    root,
+    options,
+    limits,
+    manifest,
+    draft,
+    item: key => {
+      items.push(key)
+      return key
+    },
+    show: id => () => go($, { tab: 'calls', callId: id }),
+    back: () => go($, { tab }),
+    setDraft: next => setPane($, { ...pane, draft: next }),
   }
 
-  const drawNow = () => (
-    <Box flexDirection="column">
-      {problem && (
-        <Box flexDirection="column" marginBottom={1}>
-          <Text color="error" wrap="truncate">
-            ✗ {problem.text}
-          </Text>
-          <Box gap={1}>
-            <Button
-              key={item('problem')}
-              label="show the call"
-              onPress={show(problem.callId)}
-            />
-            <Button
-              key={item('dismiss')}
-              label="dismiss"
-              hotkey="d"
-              onPress={async () => {
-                clearProblem()
-                await publish($)
-              }}
-            />
-          </Box>
-        </Box>
-      )}
-      {cell && (
-        <Box flexDirection="column" marginBottom={1}>
-          <Text wrap="truncate">
-            <Text color="warning">●</Text> {short(cell.language)}{' '}
-            {clock(now - cell.startedAt)}{' '}
-            <Text dimColor>
-              {[cell.calls > 0 && plural(cell.calls, 'call'), cell.last]
-                .filter(Boolean)
-                .join(' · ')}
-            </Text>
-          </Text>
-          <Text wrap="truncate">{`  ${cell.title}`}</Text>
-          <Button
-            key={item('stop')}
-            label="stop"
-            hotkey="s"
-            onPress={() => stopMain($)}
-          />
-        </Box>
-      )}
-      {jobs.map((job, i) => (
-        <Box flexDirection="column" marginBottom={1}>
-          <Text wrap="truncate">
-            <Text color="suggestion">●</Text> {job.id} {short(job.language)}{' '}
-            {clock(now - job.startedAt)}
-          </Text>
-          <Text wrap="truncate">{`  ${job.title}`}</Text>
-          <Box gap={1}>
-            <Button
-              key={item(`stop-${job.id}`)}
-              label="stop"
-              hotkey={i === 0 ? 'x' : undefined}
-              onPress={() => stopJob($, job.id, true)}
-            />
-            <Button
-              key={item(`copy-${job.id}`)}
-              label={width < 56 ? 'copy' : 'copy output path'}
-              dimColor
-              onPress={press =>
-                $.ui.copy({ text: job.output ?? '', surface: press.surface })
-              }
-            />
-          </Box>
-        </Box>
-      ))}
-      {!isActive && <Text dimColor>Nothing runs.</Text>}
-      {!isActive && recent[0] && row(recent[0])}
-      {idle.length > 0 && (
-        <Box gap={1} marginTop={isActive ? 0 : 1}>
-          <Text dimColor>○ {idle.map(short).join(', ')} idle, variables kept</Text>
-          <Button
-            key={item('reset')}
-            label="reset"
-            hotkey="r"
-            dimColor
-            onPress={() => reset($)}
-          />
-        </Box>
-      )}
-    </Box>
-  )
+  adjust =
+    tab === 'settings'
+      ? async (row, direction) => {
+          const draft = pane.draft ?? {}
+          const next = adjusted({ ...screen, draft }, row, direction)
 
-  const drawOne = (call: Call) => {
-    const text = textOf(call.id)
+          if (next !== undefined)
+            await setPane($, { ...pane, draft: { ...draft, [row]: next } })
+        }
+      : undefined
 
-    return (
-      <Box flexDirection="column">
-        <Text wrap="truncate">
-          {mark(call)} {call.title}
-        </Text>
-        <Text dimColor wrap="truncate">
-          {`  ${time(call.at)} · ${short(call.language)} · ${factsOf(call)}`}
-        </Text>
-        <Box gap={1}>
-          <Button
-            key={item('back')}
-            label="‹ back"
-            hotkey="b"
-            onPress={() => setPane($, { tab })}
-          />
-          <Button
-            key={item('jump')}
-            label={width < 56 ? 'transcript' : 'show in transcript'}
-            hotkey="t"
-            onPress={() => $.ui.scroll({ to: { requestId: call.id }, block: 'center' })}
-          />
-          {text && (
-            <Button
-              key={item('copy')}
-              label={width < 56 ? 'copy' : 'copy code'}
-              hotkey="c"
-              onPress={press => $.ui.copy({ text: text.code, surface: press.surface })}
-            />
-          )}
-        </Box>
-        {rule('code')}
-        {text ? (
-          <Code
-            source={linesOf(text.code).join('\n')}
-            language={call.language === 'ts' ? 'typescript' : 'python'}
-            startLine={1}
-          />
-        ) : (
-          <Text dimColor>Not kept after a reload. See the transcript.</Text>
-        )}
-        {text && rule('output')}
-        {text && <Text>{linesOf(text.output).join('\n')}</Text>}
-      </Box>
-    )
-  }
-
-  const drawCalls = () => (
-    <Box flexDirection="column">
-      {recent.length === 0 && <Text dimColor>No calls yet.</Text>}
-      {recent.map(row)}
-    </Box>
-  )
-
-  const drawSetup = () => {
-    const facts = [
-      ['Python', String(options.python || "the project's, found by uv")],
-      ['TypeScript', String(options.bun)],
-      [
-        'Sandbox',
-        isSandboxed
-          ? 'on: limits the code, as it does Bash'
-          : 'off: permission rules do not see plain code',
-      ],
-      ['Steering', String(options.steer)],
-      ['Time limit', `${limits.timeout} s, at most ${limits.maxTimeout} s when asked`],
-      ['Background', `at most ${limits.backgroundTimeout} s`],
-    ] as const
-
-    return (
-      <Box flexDirection="column">
-        {facts.map(([name, value]) => (
-          <Box>
-            <Box width={12} flexShrink={0}>
-              <Text dimColor>{name}</Text>
-            </Box>
-            <Text>{value}</Text>
-          </Box>
-        ))}
-        <Text> </Text>
-        <Text dimColor>
-          Change these in /config, the sandbox in /sandbox. A changed option restarts the
-          interpreters.
-        </Text>
-      </Box>
-    )
-  }
-
-  const drawHelp = () => (
-    <Box flexDirection="column">
-      {KEYS.map(([keys, does]) => (
-        <Box>
-          <Box width={12} flexShrink={0}>
-            <Text>{keys}</Text>
-          </Box>
-          <Text dimColor>{does}</Text>
-        </Box>
-      ))}
-    </Box>
-  )
-
-  const one = callId ? recent.find(({ id }) => id === callId) : undefined
-  const body = isHelp
-    ? drawHelp()
-    : one
-      ? drawOne(one)
-      : tab === 'calls'
-        ? drawCalls()
-        : tab === 'setup'
-          ? drawSetup()
-          : drawNow()
+  // Called by name: Claude Code follows `$` only through a call it can read.
+  const drawTab = () =>
+    tab === 'calls'
+      ? calls(screen)
+      : tab === 'runtimes'
+        ? runtimesScreen($, screen)
+        : tab === 'settings'
+          ? settings($, screen)
+          : home($, screen)
+  const one = callId ? view.recent.find(({ id }) => id === callId) : undefined
+  const body = isHelp ? help(screen) : one ? oneCall($, screen, one) : drawTab()
+  const status = view.problem
+    ? { text: '✗ problem', color: 'error' }
+    : running > 0
+      ? { text: `● ${running} running`, color: 'warning' }
+      : view.idle.length > 0
+        ? { text: '○ idle', color: 'success' }
+        : { text: '○ not started', color: 'inactive' }
+  const isWide = width >= 62
 
   return (
     <Box flexDirection="column">
-      <Box gap={1} marginBottom={1}>
+      <Box justifyContent="space-between">
+        <Text wrap="truncate">
+          <Text color="claude">▌</Text>
+          <Text bold>codecell</Text>
+          <Text dimColor> {manifest.version}</Text>
+        </Text>
+        <Box gap={2} flexShrink={0}>
+          <Text color={status.color}>{status.text}</Text>
+          {width >= NARROW && (
+            <Text>
+              <Text dimColor>sandbox </Text>
+              <Text color={view.isSandboxed ? 'success' : 'warning'}>
+                {view.isSandboxed ? '● on' : '○ off'}
+              </Text>
+            </Text>
+          )}
+        </Box>
+      </Box>
+      <Box gap={1} flexWrap="wrap">
         {TABS.map(({ id, label }, i) => (
           <Button
             key={`tab-${id}`}
-            label={`${width < 44 ? '' : `${i + 1} `}${label}${id === 'now' && isActive ? ' ●' : ''}`}
+            label={`${isWide ? `${i + 1} ` : ''}${label}${id === 'home' && running > 0 ? ' ●' : ''}`}
             hotkey={String(i + 1)}
             variant={id === tab && !isHelp ? 'primary' : 'secondary'}
-            onPress={() => setPane($, { tab: id })}
+            onPress={() => go($, { tab: id })}
           />
         ))}
         <Button
@@ -379,21 +228,19 @@ export async function drawPane(
           label="?"
           hotkey="?"
           variant={isHelp ? 'primary' : 'secondary'}
-          onPress={() => setPane($, { tab, isHelp: !isHelp })}
+          onPress={() => go($, { tab, isHelp: !isHelp })}
         />
       </Box>
       <Box flexDirection="column" overflowY="scroll">
         {body}
       </Box>
-      <Box marginTop={1}>
-        <Text dimColor wrap="truncate">
-          {!e.props.isFocused
-            ? 'click here or press ctrl+x tab for keys'
-            : one || isHelp
-              ? '↑↓ scroll · esc back'
-              : 'j k move · enter open · ← → tabs · ? keys · esc close'}
-        </Text>
-      </Box>
+      <Text dimColor wrap="truncate">
+        {!e.props.isFocused
+          ? 'click here or press ctrl+x tab for keys'
+          : one || isHelp
+            ? '↑↓ scroll · esc back'
+            : FOOTERS[tab]}
+      </Text>
     </Box>
   )
 }
