@@ -69,7 +69,7 @@ async function finishJob(
   if (!removeJob(job)) return
 
   const runMs = Date.now() - job.startedAt
-  const outcome = outcomeOf(done)
+  const outcome = outcomeOf(done, kernel)
   const output = done?.output.trimEnd() || lastWords(kernel) || 'No output came through.'
   const by = kernel.isStoppedByUser ? 'the user stopped it' : outcome
   const end = `Background ${TOOL} ${job.id} ended (${by}) after ${clock(runMs)}.`

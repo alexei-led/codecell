@@ -10,6 +10,8 @@ export type Kernel = {
   /** The sandbox settings it started with. Undefined without a sandbox. */
   sandbox?: string
   isStoppedByUser?: boolean
+  /** It did not answer a stop, which ended it. */
+  isKilled?: boolean
   agentId?: string
   /** A background job's output file. */
   output?: string
@@ -214,10 +216,11 @@ export async function interrupt($: EngineInterface, kernel: Kernel) {
 
   // First, since a blocked kernel can hold up the send.
   $.clock.after(STOP_MS, () => {
-    if (kernel.isBusy && kernel.cells === cells)
-      void $.process
-        .signal({ token, signal: 'SIGTERM' })
-        .catch(() => closeKernel($, kernel))
+    if (!kernel.isBusy || kernel.cells !== cells) return
+    kernel.isKilled = true
+    void $.process
+      .signal({ token, signal: 'SIGTERM' })
+      .catch(() => closeKernel($, kernel))
   })
   await send($, kernel, { type: 'interrupt' })
 }

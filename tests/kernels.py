@@ -433,7 +433,7 @@ def test_what_a_cell_printed_survives_its_interpreter(project, language, code):
     kernel = Kernel(language, project, pipe_errors=True)
     kernel.send({"type": "exec", "id": 1, "code": code, "timeout": 9})
     kernel.process.wait(HANG)
-    assert kernel.process.stderr.read().endswith("--- printed ---\nhalf\n")
+    assert kernel.process.stderr.read() == "--- printed ---\nhalf\n"
 
 
 @pytest.mark.parametrize(

@@ -21,7 +21,8 @@ else
 	"$@" <&3 3<&- &
 fi
 group=$!
-exec 3<&-
+# From here on only the cell's output goes there, not what the shell says about jobs.
+exec 3<&- 4>&2 2>/dev/null
 
 stop() { kill -s "$1" -- "-$group" 2>/dev/null; }
 trap 'stop TERM' TERM INT HUP
@@ -39,6 +40,6 @@ fi
 		echo "--- printed ---"
 		tail -c 8000 "$file"
 	done
-) >&2
+) >&4
 rm -rf "$TMPDIR"
 exit "$status"

@@ -215,7 +215,7 @@ export async function runCode(
     ])
 
     Object.assign(run.usage, {
-      outcome: outcomeOf(done),
+      outcome: outcomeOf(done, kernel),
       printedBytes: done?.size,
       isSandboxed: kernel.sandbox !== undefined,
     })

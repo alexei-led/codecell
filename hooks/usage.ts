@@ -1,7 +1,7 @@
 import type { EngineInterface } from 'claude-code'
 import type { Language, Outcome } from '../types'
 import type { Tally } from './bridge'
-import type { Done } from './kernel'
+import type { Done, Kernel } from './kernel'
 import type { Advice } from './steer'
 
 /** One call by the model. Sizes and times only: no code, command or output. */
@@ -29,8 +29,10 @@ export type Usage = {
   advice?: Advice
 }
 
-export const outcomeOf = (done: Done | undefined): Outcome =>
-  done === undefined ? 'crashed' : (done.stopped ?? (done.ok ? 'ok' : 'error'))
+export function outcomeOf(done: Done | undefined, { isKilled }: Kernel): Outcome {
+  if (done === undefined) return isKilled ? 'interrupted' : 'crashed'
+  return done.stopped ?? (done.ok ? 'ok' : 'error')
+}
 
 export const inner = ({ calls, chars, ms }: Tally) => ({
   innerCalls: calls,
