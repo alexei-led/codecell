@@ -66,6 +66,25 @@ type Launch = {
   agentId?: string
 }
 
+// uv and a cold disk can take seconds.
+const START_MS = 60_000
+// Past the 5 s that python.py gives a cell to unwind.
+const STOP_MS = 7000
+
+/** What `work` gives, or undefined after `ms`: a kernel can stay silent for good. */
+async function within<T>($: EngineInterface, ms: number, work: Promise<T>) {
+  const late = new AbortController()
+
+  try {
+    return await Promise.race([
+      work,
+      $.clock.sleep(ms, { signal: late.signal }).then(() => undefined),
+    ])
+  } finally {
+    late.abort()
+  }
+}
+
 export async function openKernel(
   $: EngineInterface,
   options: PluginOptions,
@@ -98,12 +117,18 @@ export async function openKernel(
     sandbox,
     agentId,
   }
-  const ready = await receive($, kernel)
 
-  if (ready?.type !== 'ready')
-    throw new Error(kernel.errors.trim() || 'it exited at once')
-  kernel.output = ready.output ?? undefined
-  return kernel
+  try {
+    const ready = await within($, START_MS, receive($, kernel))
+
+    if (ready?.type !== 'ready')
+      throw new Error(kernel.errors.trim() || 'it exited or gave no answer')
+    kernel.output = ready.output ?? undefined
+    return kernel
+  } catch (error) {
+    await closeKernel($, kernel)
+    throw error
+  }
 }
 
 export async function closeKernel($: EngineInterface, kernel: Kernel) {
@@ -166,10 +191,11 @@ async function stopCell($: EngineInterface, kernel: Kernel) {
 
 /**
  * Stops the cell an abort left running. The aborted call cannot do this: its
- * own `$` calls reject. False when the variables are gone.
+ * own `$` calls reject. False when the variables are gone, or when no answer comes:
+ * code can block the kernel, and an abort can land before the cell got there.
  */
 export async function settle($: EngineInterface, kernel: Kernel) {
-  kernel.settling ??= stopCell($, kernel)
+  kernel.settling ??= within($, STOP_MS, stopCell($, kernel)).then(Boolean)
 
   const isKept = await kernel.settling
 

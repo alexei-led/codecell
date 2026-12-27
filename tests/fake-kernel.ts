@@ -1,5 +1,5 @@
 import type { ChildPiece, On } from 'claude-code'
-import type { Engine } from 'claude-code/testing'
+import { type Engine, mock } from 'claude-code/testing'
 
 const TOOL = 'Code'
 
@@ -13,23 +13,30 @@ export function fakeKernel(on: On, tool: string, input: Record<string, unknown>)
   const sandbox = { enabled: true }
   const call = { tool, input }
   // `fails`: the process does not start. `dies`: it exits under a cell.
-  // `loses`: a cell's end takes the variables with it.
-  const process = { fails: false, dies: false, loses: false }
+  // `loses`: a cell's end takes the variables with it. `hangs`: no answer to a stop.
+  const process = { fails: false, dies: false, loses: false, hangs: false }
   const opened: ('in sandbox' | 'free')[] = []
   const timeouts: number[] = []
   const lines: (string | undefined)[] = []
   let cell = 0
   let wake = () => {}
+  // Stands still, so that no wait for a silent kernel ends by itself.
+  const clock = mock.clock(on)
 
   on('settings.read', () => ({ value: { sandbox: { ...sandbox } } }))
   on('process.hookEnv', () => ({ value: { CLAUDE_PLUGIN_ROOT: '/mod' } }))
   on('process.open', (_, e) => {
     opened.push(e.sandbox ? 'in sandbox' : 'free')
     if (process.fails) return { deny: 'no sandbox here' }
-    lines.push(JSON.stringify({ type: 'ready' }))
+    lines.splice(0, lines.length, JSON.stringify({ type: 'ready' }))
     return { value: {} }
   })
-  on('process.close', () => ({ value: undefined }))
+  on('process.close', () => {
+    // Ends a read that still waits.
+    lines.push(undefined)
+    wake()
+    return { value: undefined }
+  })
   on('process.send', (_, e) => {
     const message = JSON.parse('text' in e ? String(e.text) : '')
 
@@ -40,7 +47,7 @@ export function fakeKernel(on: On, tool: string, input: Record<string, unknown>)
       lines.push(
         process.dies ? undefined : JSON.stringify({ type: 'call', id: cell, ...call }),
       )
-    } else {
+    } else if (message.type !== 'interrupt' || !process.hangs) {
       const stopped = message.type === 'interrupt' ? 'interrupted' : undefined
       const done = JSON.stringify({
         type: 'done',
@@ -73,7 +80,7 @@ export function fakeKernel(on: On, tool: string, input: Record<string, unknown>)
     return { value: piece }
   })
 
-  return { sandbox, call, process, opened, timeouts }
+  return { sandbox, call, process, opened, timeouts, clock }
 }
 
 /** The usage records the mod appends, as the lines it writes. */

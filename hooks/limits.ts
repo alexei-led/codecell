@@ -7,11 +7,14 @@ export type Limits = {
   backgroundTimeout: number
 }
 
+// Claude Code ends a hook's work after 20 minutes, and the call with it.
+const LONGEST = 1140
+
 const positive = (value: unknown, otherwise: number) =>
   Number(value) > 0 ? Number(value) : otherwise
 
 export const readLimits = (options: PluginOptions): Limits => {
-  const maxTimeout = positive(options.maxTimeout, 600)
+  const maxTimeout = Math.min(positive(options.maxTimeout, 600), LONGEST)
 
   return {
     timeout: Math.min(positive(options.timeout, 120), maxTimeout),

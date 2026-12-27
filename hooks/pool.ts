@@ -2,7 +2,7 @@ import type { EngineInterface, PluginOptions } from 'claude-code'
 import type { Language } from '../types'
 import { closeKernel, type Kernel, openKernel, send, settle } from './kernel'
 
-const LANGUAGES: Language[] = ['python', 'ts']
+export const LANGUAGES: Language[] = ['python', 'ts']
 
 // One kernel per language for the main loop and for each subagent.
 const kernels = new Map<string, Kernel>()

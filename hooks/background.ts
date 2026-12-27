@@ -1,4 +1,5 @@
 import type { EngineInterface, PluginOptions } from 'claude-code'
+import type { View } from '../types'
 import { emptyTally } from './bridge'
 import { runCell } from './cell'
 import { addJob, type Job, removeJob } from './jobs'
@@ -17,6 +18,13 @@ export function setTurnRunning(isRunning: boolean) {
 
 // Around a job's output, which reaches the model as a message.
 const FENCE = 'code-output'
+
+/** Adds a message that the model reads with the user's next prompt. */
+function tell($: EngineInterface, text: string) {
+  return $.session.append({
+    message: { type: 'user', content: [{ type: 'text', text }] },
+  })
+}
 
 /** Waits for a background job, then hands its output to the model. */
 async function finishJob(
@@ -66,13 +74,27 @@ async function finishJob(
   await save($)
   await publish($)
   $.ui.toast(`${job.id} ${ENDINGS[outcome] ?? 'finished'} after ${clock(runMs)}`)
-  if (kernel.isStoppedByUser)
-    // The user knows. The model hears with their next prompt.
-    await $.session.append({
-      message: { type: 'user', content: [{ type: 'text', text }] },
-    })
-  // Into the running turn, or a turn of its own.
-  else await $.prompt.submit(isTurnRunning ? { text, wait: false } : { text })
+  if (!kernel.isStoppedByUser) {
+    // Into the running turn, or a turn of its own. After an Esc the engine drops it.
+    const { drop } = await $.prompt.submit(
+      isTurnRunning ? { text, wait: false } : { text },
+    )
+
+    if (drop === undefined) return
+  }
+  await tell($, text)
+}
+
+/** Jobs end with the mod that ran them. The model still waits for their messages. */
+export async function reportLost($: EngineInterface, jobs: View['jobs']) {
+  if (jobs.length === 0) return
+
+  const names = jobs.map(({ id, title }) => `${id} (${title})`).join(', ')
+
+  await tell(
+    $,
+    `The background ${TOOL} runs ${names} ended without output, because the mod was reloaded or the session was closed. Start them again if you need them.`,
+  ).catch(() => {})
 }
 
 type Start = Omit<Job, 'id' | 'kernel'> & {

@@ -7,7 +7,7 @@ import type { Job } from './jobs'
 import { describe, type Kernel, readSandbox } from './kernel'
 import { type Limits, limitFor } from './limits'
 import { keep, publish, setRunning } from './live'
-import { acquire, drop, keyOf, takeLost } from './pool'
+import { acquire, drop, keyOf, LANGUAGES, takeLost } from './pool'
 import { titleOf } from './text'
 import { TOOL } from './tool'
 import { inner, outcomeOf, record, save, type Usage } from './usage'
@@ -20,6 +20,8 @@ export type Setup = {
   options: PluginOptions
   limits: Limits
   broken: Set<Language>
+  /** False under `claude -p` and the SDK. */
+  isInteractive: boolean
 }
 
 // One call, from the tool.call around it to tool.run. Calls come one at a time.
@@ -49,6 +51,11 @@ export async function callCode($: CallHook[0], e: CallHook[1], next: CallHook[2]
   if (next.origin.plugin !== 'engine') return next(e)
 
   const { title, code, language = 'python', timeout, background, reset, agentId } = e
+
+  // The engine does not hold an added tool's input to its schema.
+  if (typeof code !== 'string') return { deny: '"code" is missing: the source to run.' }
+  if (!LANGUAGES.includes(language)) return { deny: 'language is "python" or "ts".' }
+
   const key = keyOf(agentId, language)
   const startedAt = Date.now()
 
@@ -116,7 +123,7 @@ export async function runCode(
   next: RunHook[2],
   setup: Setup,
 ) {
-  const { options, limits } = setup
+  const { options, limits, isInteractive } = setup
   const { code, language = 'python', timeout, background, reset, agentId } = e
   const key = keyOf(agentId, language)
   const sandbox = await readSandbox($)
@@ -152,7 +159,7 @@ export async function runCode(
     run.isJob = true
     await publish($)
     return {
-      result: `Started ${job.id} in the background. A message brings its output when it ends, so do not wait or poll for it. Its output so far is in ${job.kernel.output}.`,
+      result: `Started ${job.id} in the background. A message brings its output when it ends, so do not wait or poll for it. Its output so far is in ${job.kernel.output}.${isInteractive ? '' : ' It ends with the session. If the session ends with your answer, as under claude -p, run this in the foreground instead.'}`,
     }
   }
 

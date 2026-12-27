@@ -108,6 +108,8 @@ class Kernel:
         out = done["output"]
         assert done["ok"] is cell.ok, out
         assert (done.get("stopped"), bool(done.get("lost"))) == (cell.stopped, cell.lost), out
+        if cell.lost:
+            self.process.wait(5)
         if cell.out is not None:
             assert out == cell.out
         for part in cell.has:
@@ -141,7 +143,7 @@ def shared(project):
     kernels = {}
 
     def get(language):
-        if language not in kernels:
+        if language not in kernels or kernels[language].process.poll() is not None:
             kernels[language] = Kernel(language, project)
         return kernels[language]
 
@@ -263,9 +265,7 @@ SCENARIOS = {
             Cell("kept", "1\n"),
         ],
         "ts": [
-            Cell("const kept = 1", ""),
             Cell("while (true) {}", ok=False, stopped="timeout", lost=True, timeout=0.3, has=("time limit of 0.3 s",)),
-            Cell("typeof kept", "undefined\n"),
         ],
     },
     "an interrupt stops code; python keeps variables, ts says they are lost": {
@@ -280,9 +280,57 @@ SCENARIOS = {
             Cell("kept", "2\n"),
         ],
         "ts": [
-            Cell("const kept = 2", ""),
             Cell("await bash('go')", ok=False, stopped="interrupted", lost=True, has=("interrupted",), reply=interrupt),
-            Cell("typeof kept", "undefined\n"),
+        ],
+    },
+    "code that ignores the interrupt loses the variables": {
+        "py": [
+            Cell(
+                "import time\nwhile True:\n    try: time.sleep(1)\n    except KeyboardInterrupt: pass",
+                ok=False,
+                stopped="timeout",
+                lost=True,
+                timeout=0.3,
+                has=("kernel restarts",),
+            )
+        ]
+    },
+    "an interrupt also ends threads that wait on a tool": {
+        "py": [
+            Cell(
+                "kept = 3\nfrom concurrent.futures import ThreadPoolExecutor\n"
+                "with ThreadPoolExecutor(2) as pool: list(pool.map(bash, 'abcd'))",
+                ok=False,
+                stopped="interrupted",
+                reply=interrupt,
+            ),
+            Cell("kept", "3\n"),
+        ]
+    },
+    "an exit with a message shows it": {
+        "py": [Cell("import sys; sys.exit('no config')", ok=False, has=("SystemExit: no config",))]
+    },
+    "code that closes its output does not end the kernel": {
+        "py": [
+            Cell("import os, sys\nprint('a')\nwith open(os.devnull, 'w') as sys.stdout: print('b')", "a\n"),
+            Cell("print('c')", "c\n"),
+        ]
+    },
+    "a forked child does not end the cell": {
+        "py": [Cell("import os, sys\nif os.fork() == 0: sys.exit()\nos.wait(); print('parent')", has=("parent\n",))]
+    },
+    # NaN is not JSON: the mod could not read the message.
+    "an argument that is not JSON is the cell's error": {
+        "py": [Cell("tool('Grep', limit=float('nan'))", ok=False, has=("ValueError",)), Cell("1", "1\n")]
+    },
+    "a deleted temporary folder comes back": {
+        "py": [
+            Cell("import shutil, tempfile; shutil.rmtree(tempfile.gettempdir())"),
+            Cell("open(tempfile.mkstemp()[1]).read()", "''\n"),
+        ],
+        "ts": [
+            Cell("const fs = await import('node:fs'), at = process.env.TMPDIR; fs.rmSync(at, { recursive: true })"),
+            Cell("fs.existsSync(at)", "true\n"),
         ],
     },
     # A kernel that reads its own stdin would eat the protocol.
@@ -304,11 +352,19 @@ SCENARIOS = {
     "a floating rejection is reported and the cell goes on": {
         "ts": [Cell("Promise.reject(new Error('lost')); await Bun.sleep(50); 1", has=("lost", "1\n"))]
     },
-    "the code can end its interpreter and the next cell runs": {
+    "an uncaught error in a callback is reported and variables stay": {
+        "ts": [
+            Cell(
+                "const kept = 4; setTimeout(() => { throw new Error('boom') }, 1); await Bun.sleep(50)", has=("boom",)
+            ),
+            Cell("kept", "4\n"),
+        ]
+    },
+    "code can exit": {
         "py": [Cell("exit()", ""), Cell("1 + 1", "2\n")],
         "ts": [
             Cell("console.log('bye'); process.exit(0)", lost=True, has=("bye\n",)),
-            Cell("1 + 1", "2\n"),
+            Cell("process.exit(1)", ok=False, lost=True),
         ],
     },
 }
@@ -318,15 +374,6 @@ SCENARIOS = {
 def test_scenario(shared, language, cells):
     for cell in cells:
         shared(language).check(cell)
-
-
-def test_py_code_that_swallows_the_interrupt_loses_the_kernel(project):
-    kernel = Kernel("py", project)
-    code = "import time\nwhile True:\n    try: time.sleep(1)\n    except KeyboardInterrupt: pass"
-    done = kernel.run(Cell(code, timeout=0.3))
-    assert "kernel restarts" in done["output"]
-    assert (done["stopped"], done["lost"]) == ("timeout", True)
-    assert kernel.process.wait(5) == 1
 
 
 @pytest.mark.parametrize(
@@ -390,11 +437,13 @@ def test_an_interpreter_leaves_no_files_and_no_programs(project, tmp_path, langu
 
 
 def test_a_start_removes_what_a_crash_left_and_nothing_else(project, tmp_path):
-    dead = subprocess.Popen(["true"])
-    dead.wait()
-    left, used, foreign = (tmp_path / f"codecell.{name}.x" for name in (dead.pid, os.getpid(), "notes"))
+    old = time.time() - 4 * 86400
+    left, used, foreign = (tmp_path / name for name in ("codecell.a1B2c3", "codecell.d4E5f6", "codecell.notes.old"))
     for folder in (left, used, foreign):
         folder.mkdir()
+        (folder / "file").touch()
+    for folder in (left, foreign):
+        os.utime(folder, (old, old))
     Kernel("py", project, temp=tmp_path).close()
     assert sorted(tmp_path.iterdir()) == sorted([used, foreign])
 

@@ -1,5 +1,5 @@
 import type { Register } from 'claude-code'
-import { setTurnRunning } from './background'
+import { reportLost, setTurnRunning } from './background'
 import { drawBand } from './band'
 import { steerBash } from './bash'
 import { drawCall, readVerbose } from './card'
@@ -16,7 +16,7 @@ import { save } from './usage'
 /** What the mod hooks. Each hook's work is in the module it names. */
 export const register: Register = (on, options) => {
   const limits = readLimits(options)
-  const setup: Setup = { options, limits, broken: new Set() }
+  const setup: Setup = { options, limits, broken: new Set(), isInteractive: true }
 
   // Added to the list rather than registered, so its name has no mcp__ prefix.
   on('tool.list', async ($, e, next) => {
@@ -42,7 +42,8 @@ export const register: Register = (on, options) => {
       // Stopping a cell is worth most while it runs.
       immediate: true,
     })
-    await restore($)
+    setup.isInteractive = e.isInteractive
+    await reportLost($, await restore($))
     await setPane($, { tab: 'now' })
     await readVerbose($)
     setSandbox((await readSandbox($)) !== undefined)

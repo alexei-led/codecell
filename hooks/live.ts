@@ -128,9 +128,12 @@ export function stopClock() {
   timer = undefined
 }
 
-/** After a load: past calls stay, what was running is gone. */
+/** After a load: past calls stay, what was running is gone. Returns the jobs that ran. */
 export async function restore($: EngineInterface) {
-  recent = (await read($, view)).recent
+  const last = await read($, view)
+
+  recent = last.recent
+  return last.jobs
 }
 
 export function setSandbox(isOn: boolean) {

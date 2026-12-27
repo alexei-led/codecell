@@ -1,18 +1,22 @@
 import type { Language, Outcome } from '../types'
 
 const TITLE = 60
+// Colours and links in a terminal's output. Without them the rest reads as plain text.
+// biome-ignore lint/suspicious/noControlCharactersInRegex: matching them is the point
+const ESCAPES = /\u001b(?:\[[0-?]*[ -/]*[@-~]|\][^\u0007\u001b]*(?:\u0007|\u001b\\))/g
 // A drawing with one of these is refused whole. Tab and newline are fine. The last two
 // ranges are direction marks, which can make a title read as something else.
 const UNSAFE =
   // biome-ignore lint/suspicious/noControlCharactersInRegex: matching them is the point
   /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g
 
+const clean = (text: string) => text.replace(ESCAPES, '').replace(UNSAFE, '')
+
 /** Text from code or a program, safe to draw. */
-export const linesOf = (text: string) => text.replace(UNSAFE, '').trimEnd().split('\n')
+export const linesOf = (text: string) => clean(text).trimEnd().split('\n')
 
 /** The same on one line, for a title or a name. */
-export const lineOf = (text: string) =>
-  text.replace(UNSAFE, '').replace(/\s+/g, ' ').trim()
+export const lineOf = (text: string) => clean(text).replace(/\s+/g, ' ').trim()
 
 export const short = (language: Language) => (language === 'python' ? 'py' : 'ts')
 

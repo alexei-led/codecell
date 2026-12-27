@@ -78,9 +78,11 @@ function report(error: unknown) {
   return [`${error.name}: ${error.message}`, ...where].join('\n')
 }
 
+process.on('uncaughtException', error => console.log('Uncaught:', report(error)))
 process.on('unhandledRejection', error => console.log('Unhandled:', report(error)))
 
-self.onmessage = async ({ data }) => {
+// Not `onmessage`, which a cell could set.
+self.addEventListener('message', async ({ data }: MessageEvent) => {
   if (data.type === 'result') {
     calls.get(data.id)?.(data)
     calls.delete(data.id)
@@ -99,4 +101,4 @@ self.onmessage = async ({ data }) => {
   isRunning = false
   await new Promise<void>(resolve => process.stdout.write('', () => resolve()))
   postMessage({ type: 'done', ok })
-}
+})

@@ -2,17 +2,21 @@
  * Persistent TypeScript and JavaScript kernel for the codecell mod, on Bun.
  *
  * Speaks the protocol described in python.py, on the descriptors bun.sh sets up.
- * Cells run in a Worker, so one that never yields can still be stopped; its
- * variables go with it.
+ * Cells run in a Worker, so one that never yields can still be stopped. That ends the
+ * kernel, since the variables go with the worker.
  */
 import {
   createReadStream,
+  existsSync,
   fstatSync,
   ftruncateSync,
+  mkdirSync,
   openSync,
   readSync,
+  utimesSync,
   writeSync,
 } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { createInterface } from 'node:readline'
 
 const OUTPUT_LIMIT = 30_000 // bytes returned to the model per cell
@@ -28,7 +32,7 @@ type Stopped = 'timeout' | 'interrupted'
 type Cell = { id: number; timeout: number; used: number }
 
 let cell: Cell | undefined
-let worker = startWorker()
+const worker = new Worker(new URL('./bun-worker.ts', import.meta.url).href)
 const waiting = new Set<number>()
 
 function send(message: object) {
@@ -43,8 +47,7 @@ function read(from: number, length: number) {
   return bytes.toString('utf8', 0, readSync(captured, bytes, 0, length, from))
 }
 
-/** `lost`: the worker was replaced. Its note tells the model, the field tells the mod. */
-function finish(ok: boolean, lost?: { note: string; stopped?: Stopped }) {
+function finish(ok: boolean, end?: { note: string; stopped?: Stopped }) {
   if (!cell) return
 
   const { size } = fstatSync(captured)
@@ -58,47 +61,49 @@ function finish(ok: boolean, lost?: { note: string; stopped?: Stopped }) {
   send({
     type: 'done',
     id: cell.id,
-    output: text + (lost?.note ?? ''),
+    output: text + (end?.note ?? ''),
     ok,
     size,
-    stopped: lost?.stopped,
-    lost: lost !== undefined,
+    stopped: end?.stopped,
+    lost: end !== undefined,
   })
   cell = undefined
   waiting.clear()
 }
 
-function startWorker() {
-  const started = new Worker(new URL('./bun-worker.ts', import.meta.url).href)
-
-  started.onmessage = ({ data }) => {
-    if (started !== worker) return
-    if (data.type === 'done') return finish(data.ok)
-    waiting.add(data.id)
-    send(data)
-  }
-  // process.exit() in a cell, or an error nothing caught.
-  started.addEventListener('close', () => {
-    if (started !== worker) return
-    worker = startWorker()
-    finish(true, { note: 'The code ended its interpreter. Variables are lost.\n' })
-  })
-  return started
+/** Ends the cell and the kernel: the variables were the worker's. */
+function end(ok: boolean, why: string, stopped?: Stopped): never {
+  finish(ok, { note: `${why}${isJob ? '' : ' Variables are lost.'}\n`, stopped })
+  process.exit(0)
 }
 
 function stop(why: Stopped) {
   if (!cell) return
-
-  const old = worker
-  const reason = why === 'timeout' ? `time limit of ${cell.timeout} s` : 'interrupted'
-
-  worker = startWorker()
-  old.terminate()
-  finish(false, {
-    note: `Stopped: ${reason}.${isJob ? '' : ' Variables are lost.'}\n`,
-    stopped: why,
-  })
+  end(
+    false,
+    `Stopped: ${why === 'timeout' ? `time limit of ${cell.timeout} s` : 'interrupted'}.`,
+    why,
+  )
 }
+
+/** start.sh deletes folders that nobody used for days, and so do some systems. */
+function keepTempFolder() {
+  const folder = tmpdir()
+
+  try {
+    if (existsSync(folder)) utimesSync(folder, new Date(), new Date())
+    else mkdirSync(folder, 0o700)
+  } catch {}
+}
+
+worker.onmessage = ({ data }) => {
+  if (data.type === 'done') return finish(data.ok)
+  waiting.add(data.id)
+  send(data)
+}
+worker.addEventListener('close', ({ code }) =>
+  end(code === 0, 'The code ended its interpreter.'),
+)
 
 // Time spent waiting on tools does not count.
 let last = performance.now()
@@ -117,8 +122,10 @@ createInterface({ input: createReadStream('', { fd: 4 }) })
 
     if (request.type === 'interrupt') return stop('interrupted')
     if (request.type === 'result') waiting.delete(request.id)
-    if (request.type === 'exec')
+    if (request.type === 'exec') {
+      keepTempFolder()
       cell = { id: request.id, timeout: request.timeout, used: 0 }
+    }
     worker.postMessage(request)
   })
   .on('close', () => process.exit(0)) // the mod is gone

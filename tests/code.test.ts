@@ -2,7 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import { readLimits } from '../hooks/limits'
 import { steer } from '../hooks/steer'
 import { codeTool } from '../hooks/tool'
-import { fakeKernel, runCell, usageLog } from './fake-kernel'
+import { fakeKernel, runCell, sleep, usageLog } from './fake-kernel'
 
 // $.tool.call would skip deny rules, the dialog and auto mode's classifier.
 test("a call from Python is the agent's own, and a refusal holds", async ($, on) => {
@@ -178,22 +178,48 @@ test('after Esc the next call says whether variables were lost', async ($, on) =
     if (isHanging) await new Promise(() => {})
     return { value: { result: {}, text: 'ran' } }
   })
-  mock.clock(on)
-
-  for (const loses of [false, true]) {
+  for (const [process, isLost] of [
+    [{ loses: false }, false],
+    [{ loses: true }, true],
+    // The abort landed before the cell got there, or the code blocks the interpreter.
+    [{ loses: false, hangs: true }, true],
+  ] as const) {
     const inCall = new Promise<void>(done => (called = done))
 
-    kernel.process.loses = loses
+    Object.assign(kernel.process, process)
     isHanging = true
     // Never ends, as far as the mod knows.
     void runCell($).catch(() => {})
     await inCall
     isHanging = false
 
-    const next = await runCell($)
+    const next = runCell($)
 
-    expect(String(next.result).includes('variables from earlier')).toBe(loses)
+    await sleep(20)
+    await kernel.clock.advance(7000)
+    expect(String((await next).result).includes('variables from earlier')).toBe(isLost)
   }
+})
+
+// The engine passes such a call on, and it would wait for a cell that never ran.
+test('a call without code or with an unknown language is refused', async $ => {
+  for (const input of [{}, { code: '1', language: 'ruby' }])
+    expect(
+      (await $.tool.call({ tool: 'Code', tool_use_id: 't1', ...input } as never)).deny,
+    ).toMatch(/"code" is missing|language is/)
+})
+
+test('a job that ends after Esc still gives the model its output', async ($, on) => {
+  fakeKernel(on, 'Bash', { command: 'ls' })
+  on('agent.call', () => ({ value: { result: {}, text: 'JOB OUTPUT' } }))
+  on('ui.toast', () => ({ value: undefined }))
+  on('prompt.submit', () => ({ drop: 'the session was stopped' }))
+
+  const session = mock.session(on)
+
+  await runCell($, { background: true })
+  await sleep(30)
+  expect(JSON.stringify(session.appended())).toMatch(/JOB OUTPUT/)
 })
 
 const PYTHON_INLINE = "python3 -c 'print(1)'"

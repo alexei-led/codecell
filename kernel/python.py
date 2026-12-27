@@ -11,7 +11,7 @@ kernel -> mod  {"type": "ready", "output"}; "output" is a job's file, to follow 
                {"type": "call", "id", "tool", "input"}
                {"type": "done", "id", "output", "ok", "size", "stopped", "lost"}; "size" before
                cutting, "stopped" is "timeout" or "interrupted", "lost" is true when the
-               interpreter was replaced and its variables are gone
+               variables are gone: the kernel exits after it
 
 A kernel started with CODECELL_JOB=1 runs one cell, a background job.
 """
@@ -41,7 +41,7 @@ _reply_lock = threading.Lock()
 
 
 def _send(message):
-    line = json.dumps(message, default=str)
+    line = json.dumps(message, default=str, allow_nan=False)
     with _reply_lock:
         _replies.write(line + "\n")
         _replies.flush()
@@ -65,9 +65,18 @@ def _redirect_standard_streams():
     os.dup2(fd, 2)
 
 
+def _mend_streams():
+    """Flush them, or open them again where a cell closed or replaced them."""
+    for name, fd in (("stdout", 1), ("stderr", 2)):
+        try:
+            getattr(sys, name).flush()
+        except (AttributeError, ValueError):
+            stream = open(fd, "w", encoding="utf-8", errors="replace", buffering=1, closefd=False)  # noqa: SIM115
+            setattr(sys, name, stream)
+
+
 def _take_output():
-    sys.stdout.flush()
-    sys.stderr.flush()
+    _mend_streams()
     fd = _capture.fileno()
     size = os.fstat(fd).st_size
     if size <= OUTPUT_LIMIT:
@@ -106,6 +115,8 @@ def tool(name, /, **arguments):
     answer = queue.SimpleQueue()
     _calls[call_id] = answer
     try:
+        if _cell.stopped_by:
+            raise ToolError("the cell was stopped")
         _send({"type": "call", "id": call_id, "tool": name, "input": arguments})
         reply = answer.get()
     finally:
@@ -149,6 +160,7 @@ class _Cell:
 _cells = queue.SimpleQueue()
 _cell = None
 _main_thread = threading.get_ident()
+_pid = os.getpid()
 
 _main = types.ModuleType("__main__")
 _main.__dict__.update(tool=tool, bash=bash, jobs=jobs, stop=stop, ToolError=ToolError)
@@ -171,10 +183,13 @@ def _run(cell):
         _execute(cell.code, f"<cell {cell.id}>")
         return True
     except SystemExit as exit_:
-        return exit_.code in (None, 0)
+        if exit_.code in (None, 0):
+            return True
+        print(f"SystemExit: {exit_.code}")
     except KeyboardInterrupt:
         print(f"Stopped: {_why(cell)}." + ("" if _is_job else " Variables are kept."))
     except BaseException as error:
+        _mend_streams()
         report = traceback.TracebackException.from_exception(error)
         frames = [frame for frame in report.stack if frame.filename != __file__]
         report.stack = traceback.StackSummary.from_list(frames)
@@ -195,7 +210,11 @@ def _why(cell):
 def _stop(cell, reason):
     cell.stopped_by = cell.stopped_by or reason
     signal.pthread_kill(_main_thread, signal.SIGINT)
+    # Threads that wait on a tool would hold up the cell's end.
+    for answer in list(_calls.values()):
+        answer.put({"error": "the cell was stopped"})
     if not cell.done.wait(KILL_GRACE):
+        _mend_streams()
         print(f"Stopped: {_why(cell)}. The code ignored the interrupt, so the kernel restarts and variables are lost.")
         _finish(cell, False, lost=True)
         os._exit(1)
@@ -217,6 +236,16 @@ def _watch(cell):
         if used > cell.timeout:
             _stop(cell, "timeout")
             return
+
+
+def _keep_temp_folder():
+    """start.sh deletes folders that nobody used for days, and so do some systems."""
+    folder = tempfile.gettempdir()
+    with contextlib.suppress(OSError):
+        try:
+            os.utime(folder)
+        except FileNotFoundError:
+            Path(folder).mkdir(0o700)
 
 
 def _read_requests():
@@ -244,11 +273,15 @@ def main():
     _send({"type": "ready", "output": _capture.name if _is_job else None})
     while True:
         cell = _cells.get()
+        _keep_temp_folder()
         _cell = cell
         threading.Thread(target=_watch, args=(cell,), daemon=True).start()
         ok = False
         with contextlib.suppress(KeyboardInterrupt):  # landed between the cell's end and `done`
             ok = _run(cell)
+        if os.getpid() != _pid:  # a child that the cell forked
+            _mend_streams()
+            os._exit(0 if ok else 1)
         cell.done.set()
         _cell = None
         _finish(cell, ok)
