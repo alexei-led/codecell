@@ -1,7 +1,7 @@
 {
   "name": "codecell",
   "displayName": "codecell",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Adds a Code tool: Python and TypeScript with persistent state that can call Claude Code's other tools",
   "author": {
     "name": "Alexei Ledenev",
