@@ -35,6 +35,8 @@ export type Tally = {
   waitedMs: number
   last?: string
   refused?: string
+  /** A failed command whose output reached the code without its middle. */
+  cut?: string
   /** What Edit and Write changed, by path. A new file has no hunks. */
   edited: Map<string, Hunk[]>
   /** Commands that asked to run outside the sandbox. */
@@ -51,6 +53,12 @@ export const emptyTally = (): Tally => ({
   edited: new Map(),
   unsandboxed: 0,
 })
+
+/** Tells the model that its code searched an output without its middle. */
+export const cutNote = ({ cut }: Tally) =>
+  cut
+    ? `\n(${cut}: the command failed, and Claude Code cut the middle of its output before the code got it. To search all of it, run the command with "; true" at the end.)`
+    : ''
 
 /**
  * How long the cell has waited on tools. Its time limit leaves this out, and calls
@@ -111,7 +119,12 @@ export async function runTool(
   }
   // Not a refused one: its name can be any text, and these go to the usage records.
   tally.calls[tool] = (tally.calls[tool] ?? 0) + 1
-  if (ran.isError) return { error: ran.text ?? 'the tool failed' }
+  if (ran.isError) {
+    // Code that searches such an output finds a part and takes it for all of it.
+    if (tool === 'Bash' && /\[\d+ characters truncated\]/.test(ran.text ?? ''))
+      tally.cut = brief(tool, input)
+    return { error: ran.text ?? 'the tool failed' }
+  }
   if (tool === 'Edit' || tool === 'Write') {
     const path = String(input.file_path)
     const { structuredPatch = [] } = (ran.result ?? {}) as { structuredPatch?: Hunk[] }

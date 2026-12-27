@@ -62,6 +62,18 @@ test('the code gets the file with the whole of a long output', async ($, on) => 
   expect((await runCell($)).result).toBe('/tmp/whole.txt')
 })
 
+// Else code that filters such an output finds a part and answers with it.
+test('the model is told when the code got a failed output without its middle', async ($, on) => {
+  let text = 'Exit code 1\nFAILED a\n... [20012 characters truncated] ...\nFAILED z'
+
+  fakeKernel(on, 'Bash', { command: 'make test' })
+  on('agent.call', () => ({ value: { isError: true, result: text, text } }))
+  expect((await runCell($)).result).toMatch(/\(Bash make: .* cut the middle .*"; true"/)
+
+  text = 'Exit code 1'
+  expect((await runCell($)).result).toBe(text)
+})
+
 test('a call ends when its code cannot be answered', async ($, on) => {
   const { process } = fakeKernel(on, 'Bash', { command: 'ls' })
 

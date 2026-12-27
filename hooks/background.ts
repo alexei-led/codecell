@@ -1,6 +1,6 @@
 import type { EngineInterface, PluginOptions } from 'claude-code'
 import type { View } from '../types'
-import { emptyTally } from './bridge'
+import { cutNote, emptyTally } from './bridge'
 import { runCell } from './cell'
 import { addJob, type Job, removeJob, takeJobs } from './jobs'
 import { closeKernel, describe, lastWords, openKernel } from './kernel'
@@ -99,7 +99,8 @@ async function finishJob(
   )
   const runMs = Date.now() - job.startedAt
   const outcome = outcomeOf(done, kernel)
-  const output = done?.output.trimEnd() || lastWords(kernel) || 'No output came through.'
+  const printed = done?.output.trimEnd() || lastWords(kernel) || 'No output came through.'
+  const output = printed + cutNote(tally)
   const by = kernel.isStoppedByUser ? 'the user stopped it' : outcome
   const end = `Background ${TOOL} ${job.id} ended (${by}) after ${clock(runMs)}.`
   const ended: Usage = {

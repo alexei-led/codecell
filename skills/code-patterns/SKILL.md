@@ -1,6 +1,6 @@
 ---
 name: code-patterns
-description: Patterns, traps and a standard-library cheat sheet for the Code tool (persistent Python and TypeScript that can call Claude Code tools). Use before multi-step data work in Code, such as joining or aggregating many files or command outputs, many tool calls in one script, or a background job, and when a Code call behaved unexpectedly. Not for a single shell command, one file read or one edit.
+description: Patterns, traps and a standard-library cheat sheet for the Code tool. Use before multi-step data work or a background job in Code, and when a Code call behaved unexpectedly.
 ---
 
 # Code tool patterns
@@ -71,7 +71,8 @@ Subagents from code: `tool("Agent", description=..., prompt=..., subagent_type=.
 | Another plugin can shorten what `bash()` and `tool()` return                 | If a count looks too low, compare `len(out)` with the source                                                                                            |
 | `tool("Read", ...)` returns text with line numbers                           | Use `.data["file"]["content"]`, or `open()`                                                                                                             |
 | Esc or the time limit: Python usually keeps variables, TypeScript loses them | Keep in variables only what you can compute again, and keep each step short                                                                             |
-| Output over 30,000 bytes: the middle is cut                                  | Print less                                                                                                                                              |
+| Output over 30,000 bytes: the middle is cut                                  | Print less. The message names a file with all of it: search that, do not run the code again                                                             |
+| A failed command gives the code 10,000 characters, without the middle        | To search its output, end the command with `; true`: `bash("make test 2>&1; true")`                                                                     |
 | `ModuleNotFoundError` / `Cannot find package`                                | The mod installs nothing. Use the standard library, or ask the user. Do not install a package for one script                                            |
 | A temporary file in the project                                              | Write it to `tempfile.gettempdir()` or `os.tmpdir()`: deleted with the interpreter. Another interpreter has another folder                              |
 | `BrokenProcessPool`, or `multiprocessing` never ends                         | Another process cannot find a function of a cell. Write the function to a module in `tempfile.gettempdir()`, add the folder to `sys.path` and import it |

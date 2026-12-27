@@ -21,12 +21,14 @@ import ast
 import contextlib
 import faulthandler
 import gc
+import inspect
 import itertools
 import json
 import linecache
 import os
 import platform
 import queue
+import shutil
 import signal
 import sys
 import tempfile
@@ -35,8 +37,10 @@ import time
 import traceback
 import types
 from pathlib import Path
+from typing import Any
 
 OUTPUT_LIMIT = 30_000  # bytes returned to the model per cell
+WHOLE_LIMIT = 100_000_000  # bytes of a cut output that go to a file: an endless loop prints more
 KILL_GRACE = 5  # seconds a cell gets to unwind after an interrupt
 
 _requests = os.fdopen(os.dup(0), encoding="utf-8")
@@ -80,7 +84,9 @@ def _mend_streams():
             setattr(sys, name, stream)
 
 
-def _take_output():
+def _take_output(name):
+    """What the cell printed, and its size. A long one goes whole to a file, `name`,
+    unless there is none: the folder it would be in goes with the kernel."""
     _mend_streams()
     fd = _capture.fileno()
     size = os.fstat(fd).st_size
@@ -90,7 +96,15 @@ def _take_output():
         half = OUTPUT_LIMIT // 2
         head = os.pread(fd, half, 0).decode("utf-8", "replace")
         tail = os.pread(fd, half, size - half).decode("utf-8", "replace")
-        text = f"{head}\n... [{size - 2 * half} bytes cut; print less] ...\n{tail}"
+        cut = f"{size - 2 * half} bytes cut"
+        if name and size <= WHOLE_LIMIT:
+            with contextlib.suppress(OSError):  # the cell can have deleted the folder
+                whole = Path(tempfile.gettempdir(), name)
+                shutil.copyfile(_capture.name, whole)
+                last = whole.read_bytes().count(b"\n") - tail.count("\n")
+                first = head.count("\n") + 1
+                cut += f", lines {first} to {last}. All of it is in {whole}: search that, do not run the code again"
+        text = f"{head}\n... [{cut}] ...\n{tail}"
     os.ftruncate(fd, 0)
     return text, size
 
@@ -103,17 +117,38 @@ class ToolError(Exception):
 
 
 class ToolResult(str):
-    """What the model would read, as a str; `.data` is the tool's structured result."""
+    """What the model would read, as a str; `.data` is the tool's structured result.
 
-    data = None
+    Models also write `await tool()`, `.text`, `.stdout` and `["file"]`, each of which
+    would cost a failed call. None of them means anything else on a str.
+    """
+
+    data: Any = None
+
+    @property
+    def text(self):
+        return str(self)
+
+    def __getattr__(self, name):
+        if isinstance(self.data, dict) and name in self.data:
+            return self.data[name]
+        return getattr(self.data, name)
+
+    def __getitem__(self, key):
+        return self.data[key] if isinstance(key, str) else super().__getitem__(key)
+
+    def __await__(self):
+        yield from ()
+        return self
 
 
 _calls = {}
 _call_ids = itertools.count(1)
 
 
-def tool(name, /, **arguments):
+def tool(name, input=None, /, **arguments):
     """Call a Claude Code tool under the session's permission rules."""
+    arguments = {**(input or {}), **arguments}
     if _cell is None:
         raise ToolError("tools can only be called while a cell is running")
     call_id = next(_call_ids)
@@ -172,13 +207,23 @@ _main.__dict__.update(tool=tool, bash=bash, jobs=jobs, stop=stop, ToolError=Tool
 sys.modules["__main__"] = _main
 
 
+def _evaluate(tree, name, mode):
+    code = compile(tree, name, mode, ast.PyCF_ALLOW_TOP_LEVEL_AWAIT)
+    value = eval(code, _main.__dict__)
+    if not code.co_flags & inspect.CO_COROUTINE:
+        return value
+    import asyncio  # slow to load, and few cells await
+
+    return asyncio.run(value)
+
+
 def _execute(code, name):
     linecache.cache[name] = (len(code), None, code.splitlines(True), name)
     tree = ast.parse(code, name)
     last = tree.body.pop() if tree.body and isinstance(tree.body[-1], ast.Expr) else None
-    exec(compile(tree, name, "exec"), _main.__dict__)
+    _evaluate(tree, name, "exec")
     if last is not None:
-        value = eval(compile(ast.Expression(last.value), name, "eval"), _main.__dict__)
+        value = _evaluate(ast.Expression(last.value), name, "eval")
         if value is not None:
             print(repr(value))
 
@@ -197,14 +242,16 @@ def _run(cell):
     except BaseException as error:
         _mend_streams()
         report = traceback.TracebackException.from_exception(error)
-        frames = [frame for frame in report.stack if frame.filename != __file__]
+        # The kernel's own frames, and those of asyncio under a top-level await.
+        frames = itertools.dropwhile(lambda frame: not frame.filename.startswith("<cell "), report.stack)
+        frames = [frame for frame in frames if frame.filename != __file__]
         report.stack = traceback.StackSummary.from_list(frames)
         print("".join(report.format()), end="")
     return False
 
 
 def _finish(cell, ok, lost=False):
-    output, size = _take_output()
+    output, size = _take_output(None if lost or _is_job else f"cell-{cell.id}.txt")
     if cell.stopped_by:  # said here, since the code can catch the interrupt
         why = f"time limit of {cell.timeout:g} s" if cell.stopped_by == "timeout" else "interrupted"
         fate = "The code ignored the interrupt, so the kernel restarts and variables are lost." if lost else ""

@@ -6,12 +6,14 @@
  * kernel, since the variables go with the worker.
  */
 import {
+  copyFileSync,
   createReadStream,
   existsSync,
   fstatSync,
   ftruncateSync,
   mkdirSync,
   openSync,
+  readFileSync,
   readSync,
   utimesSync,
   writeSync,
@@ -19,6 +21,8 @@ import {
 import { tmpdir } from 'node:os'
 
 const OUTPUT_LIMIT = 30_000 // bytes returned to the model per cell
+// Bytes of a cut output that go to a file: an endless loop prints more.
+const WHOLE_LIMIT = 100_000_000
 
 const outputPath = process.env.CODECELL_OUTPUT!
 const isJob = Boolean(process.env.CODECELL_JOB)
@@ -46,15 +50,38 @@ function read(from: number, length: number) {
   return bytes.toString('utf8', 0, readSync(captured, bytes, 0, length, from))
 }
 
+/**
+ * The start and the end of a long output. All of it goes to a file, `name`, unless
+ * there is none: the folder it would be in goes with the kernel.
+ */
+function shorten(size: number, name?: string) {
+  const half = OUTPUT_LIMIT / 2
+  const [head, tail] = [read(0, half), read(size - half, half)]
+  const lines = (text: string) => text.split('\n').length - 1
+  let cut = `${size - 2 * half} bytes cut`
+
+  if (name && size <= WHOLE_LIMIT)
+    try {
+      const whole = `${tmpdir()}/${name}`
+
+      copyFileSync(outputPath, whole)
+      const last = lines(readFileSync(whole, 'utf8')) - lines(tail)
+
+      cut += `, lines ${lines(head) + 1} to ${last}. All of it is in ${whole}: search that, do not run the code again`
+    } catch {
+      // The cell can have deleted the folder.
+    }
+  return `${head}\n... [${cut}] ...\n${tail}`
+}
+
 function finish(ok: boolean, end?: { note: string; stopped?: Stopped }) {
   if (!cell) return
 
   const { size } = fstatSync(captured)
-  const half = OUTPUT_LIMIT / 2
   const text =
     size <= OUTPUT_LIMIT
       ? read(0, size)
-      : `${read(0, half)}\n... [${size - 2 * half} bytes cut; print less] ...\n${read(size - half, half)}`
+      : shorten(size, end || isJob ? undefined : `cell-${cell.id}.txt`)
 
   ftruncateSync(captured, 0)
   send({

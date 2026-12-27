@@ -178,7 +178,8 @@ def table(rows):
     ]
 
 
-BIG = {"has": ("bytes cut",)}
+# 15,000 bytes at each end stay.
+BIG = {"has": ("bytes cut, lines 1612 to 18636. All of it is in ", "line 1610\n", "line 19999\n")}
 WHOLE = len(Path(__file__).read_text())
 
 SCENARIOS = {
@@ -271,9 +272,23 @@ SCENARIOS = {
         "py": [Cell("bash('x')\nprint('fine')", "fine\n", timeout=0.5, reply=slowly)],
         "ts": [Cell("await bash('x'); 'fine'", "fine\n", timeout=0.5, reply=slowly)],
     },
-    "big output is cut, and the next cell starts clean": {
-        "py": [Cell("print('y' * 200000)", **BIG), Cell("print(1)", "1\n")],
-        "ts": [Cell("console.log('y'.repeat(200000))", **BIG), Cell("console.log(1)", "1\n")],
+    "big output is cut, and the next cell finds all of it in a file": {
+        "py": [
+            Cell("for i in range(20000): print('line', i)", **BIG),
+            Cell(
+                "import glob, tempfile\n[whole] = glob.glob(tempfile.gettempdir() + '/cell-*.txt')\n"
+                "open(whole).read().split('\\n')[10000]",
+                "'line 10000'\n",
+            ),
+        ],
+        "ts": [
+            Cell("for (let i = 0; i < 20000; i++) console.log('line', i)", **BIG),
+            Cell(
+                "const { tmpdir } = await import('node:os'), [whole] = new Bun.Glob('cell-*.txt').scanSync(tmpdir());\n"
+                "(await Bun.file(`${tmpdir()}/${whole}`).text()).split('\\n')[10000]",
+                "line 10000\n",
+            ),
+        ],
     },
     "the time limit stops code; python keeps variables, ts says they are lost": {
         "py": [
@@ -370,14 +385,32 @@ SCENARIOS = {
     "an argument that is not JSON is the cell's error": {
         "py": [Cell("tool('Grep', limit=float('nan'))", ok=False, has=("ValueError",)), Cell("1", "1\n")]
     },
+    "python takes a tool call as it is written in ts": {
+        "py": [
+            Cell(
+                "r = await tool('Read', {'file_path': 'a'}); r.text, r.file, r['file'], r.get('no'), r[0]",
+                "('Read', 'a', 'a', None, 'R')\n",
+                reply=lambda call: {"text": call["tool"], "data": {"file": call["input"]["file_path"]}},
+            ),
+            Cell("r.nope", ok=False, has=("AttributeError",)),
+            Cell("import asyncio; await asyncio.sleep(9)", ok=False, stopped="timeout", timeout=0.3),
+            Cell("async def f(): return 1 / 0"),
+            Cell("await f()", ok=False, has=("ZeroDivisionError",), lacks=("asyncio",)),
+            Cell("r.file", "'a'\n"),
+        ]
+    },
     "a deleted temporary folder comes back": {
         "py": [
             Cell("import shutil, tempfile; shutil.rmtree(tempfile.gettempdir())"),
             Cell("open(tempfile.mkstemp()[1]).read()", "''\n"),
+            Cell("shutil.rmtree(tempfile.gettempdir()); print('y' * 200000)", has=("[170001 bytes cut] ...",)),
         ],
         "ts": [
             Cell("const fs = await import('node:fs'), at = process.env.TMPDIR; fs.rmSync(at, { recursive: true })"),
             Cell("fs.existsSync(at)", "true\n"),
+            Cell(
+                "fs.rmSync(at, { recursive: true }); console.log('y'.repeat(200000))", has=("[170001 bytes cut] ...",)
+            ),
         ],
     },
     # A kernel that reads its own stdin would eat the protocol.
