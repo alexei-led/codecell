@@ -17,6 +17,7 @@ import {
 } from './live'
 import { drawPane, openPane, PANE, pressKey, setFocused, setPane } from './pane'
 import { dropMain, endTurn } from './pool'
+import { findRuntimes } from './runtimes'
 import { BASH_NOTE, PROMPT } from './steer'
 import { codeTool, TOOL } from './tool'
 import { save } from './usage'
@@ -26,6 +27,9 @@ export const register: Register = (on, options) => {
   const limits = readLimits(options)
   const setup: Setup = { options, limits, broken: new Set(), isInteractive: true }
 
+  // Looked up once for a conversation: a tool text that changes empties the prompt cache.
+  let runtimes: Promise<string> | undefined
+
   // Added to the list rather than registered, so its name has no mcp__ prefix.
   on('tool.list', async ($, e, next) => {
     const listed = await next(e)
@@ -34,7 +38,9 @@ export const register: Register = (on, options) => {
 
     setSandbox((await readSandbox($)) !== undefined)
     await publish($)
-    return { value: [...listed.value, codeTool(limits)] }
+    // A hook that throws is skipped, and the tool would be gone.
+    runtimes ??= findRuntimes($, options).catch(() => '')
+    return { value: [...listed.value, codeTool(limits, await runtimes)] }
   })
 
   on('tool.call', { tool: TOOL }, ($, e, next) => callCode($, e, next)).catch(
@@ -79,6 +85,7 @@ export const register: Register = (on, options) => {
   on('session.end', async ($, e, next) => {
     if (e.reason === 'clear' || e.reason === 'resume') {
       forget()
+      runtimes = undefined
       await Promise.all([dropJobs($), dropMain($)])
     }
     return next(e)

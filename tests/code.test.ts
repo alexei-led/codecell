@@ -1,6 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import { settle } from '../hooks/kernel'
 import { readLimits } from '../hooks/limits'
+import { findRuntimes } from '../hooks/runtimes'
 import { steer } from '../hooks/steer'
 import { codeTool } from '../hooks/tool'
 import { endTurn, fakeKernel, runCell, sleep, until, usageLog } from './fake-kernel'
@@ -174,6 +175,28 @@ test('a background run returns at once and its output comes as a message', async
 // turn the sandbox on, so that is no reason to leave it out.
 test('Code asks for permission, in a sandbox too', () => {
   expect(codeTool(readLimits({})).isDestructive).toBe(true)
+})
+
+test('the tool’s text names what runs here, asked from outside the project', async () => {
+  const folders: (string | undefined)[] = []
+  const $ = {
+    process: {
+      hookEnv: async () => ({ CLAUDE_PLUGIN_ROOT: '/mod' }),
+      run: async (argv: readonly string[], init: { cwd?: string }) => {
+        folders.push(init.cwd)
+        if (argv[0] === 'bun') throw new Error('not found')
+        return { exitCode: 0, stdout: 'Python 3.12.1\n' }
+      },
+    },
+    session: { root: async () => '/project' },
+  } as never
+  const line = await findRuntimes($, {})
+
+  expect(line).toBe(
+    'Available here: python is Python 3.12.1; ts did not answer a version check.',
+  )
+  expect(folders).toEqual(['/', '/'])
+  expect(codeTool(readLimits({}), line).description).toContain(line)
 })
 
 test('only commands that code replaces are steered', () => {

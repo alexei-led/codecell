@@ -24,7 +24,7 @@ Before you decide, know this:
 
 - Rules and hooks for `Bash` do not cover plain code. If you deny a command in `Bash` because it must never run, also deny `Code`, or use the sandbox. With `Code` denied, the mod no longer sends inline scripts from Bash to it. Add `Code` to the matchers of your hooks.
 - `Code` in `permissions.allow` allows all plain code with no prompt, and in auto mode the classifier does not see it.
-- The first call starts the Python of the project (`.python-version`, `.venv`) or Bun with the `bunfig.toml` of the project. The dialog shows the code, not these files. So allow `Code` only in a folder that you trust. To use one fixed Python, set the `python` option to an absolute path.
+- The first call starts the Python of the project (`.python-version`, `.venv`) or Bun with the `bunfig.toml` of the project. The dialog shows the code, not these files. So allow `Code` only in a folder that you trust. To use one fixed Python, set the `python` option to an absolute path. Before any call, at the start of a conversation, the mod asks Python and Bun for their versions: from `/`, and for a project environment by reading its `pyvenv.cfg`, so that no file of the project runs.
 - The interpreter gets the same environment variables as Bash, secrets included.
 
 ## Sandbox
