@@ -152,7 +152,7 @@ test('a process that dies is reported, from a call and from a job', async ($, on
   on('ui.toast', () => ({ value: undefined }))
   kernel.process.dies = true
 
-  expect((await runCell($)).deny).toMatch(/process exited and its variables are lost/)
+  expect((await runCell($)).deny).toMatch(/process ended, and its variables are lost/)
   await runCell($, { background: true })
   expect(await message).toMatch(/ended \(crashed\)/)
   // The dead one is not used again: each of the three calls started its own.

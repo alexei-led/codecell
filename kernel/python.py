@@ -18,6 +18,8 @@ A kernel started with CODECELL_JOB=1 runs one cell, a background job.
 
 import ast
 import contextlib
+import faulthandler
+import gc
 import itertools
 import json
 import linecache
@@ -38,6 +40,7 @@ KILL_GRACE = 5  # seconds a cell gets to unwind after an interrupt
 _requests = os.fdopen(os.dup(0), encoding="utf-8")
 _replies = os.fdopen(os.dup(1), "w", encoding="utf-8")
 _reply_lock = threading.Lock()
+_errors = os.fdopen(os.dup(2), "w")  # goes to the mod
 
 
 def _send(message):
@@ -225,10 +228,19 @@ def _on_interrupt(_signal, _frame):
         raise KeyboardInterrupt
 
 
+def _arm(seconds):
+    """The last resort. One C call, such as a regex, can hold up every Python thread,
+    `_watch` too. This timer needs none: it reports the line and ends the process."""
+    faulthandler.dump_traceback_later(seconds + 2 * KILL_GRACE, exit=True, file=_errors)
+
+
 def _watch(cell):
     """Stop the cell at its time limit; time spent waiting on tools does not count."""
     used, last = 0.0, time.monotonic()
     while not cell.done.wait(0.1):
+        _arm(max(cell.timeout - used, 0))
+        if cell.done.is_set():  # ended just now: no timer may outlive its cell
+            faulthandler.cancel_dump_traceback_later()
         now = time.monotonic()
         if not _calls:
             used += now - last
@@ -269,12 +281,14 @@ def main():
     if not getattr(sys.flags, "safe_path", False):
         sys.path[0] = ""
     sys.dont_write_bytecode = True  # no __pycache__ in the project
+    gc.set_threshold(10_000, 10, 10)  # the default slows down loading many rows
     threading.Thread(target=_read_requests, daemon=True).start()
     _send({"type": "ready", "output": _capture.name if _is_job else None})
     while True:
         cell = _cells.get()
         _keep_temp_folder()
         _cell = cell
+        _arm(cell.timeout)
         threading.Thread(target=_watch, args=(cell,), daemon=True).start()
         ok = False
         with contextlib.suppress(KeyboardInterrupt):  # landed between the cell's end and `done`
@@ -283,6 +297,7 @@ def main():
             _mend_streams()
             os._exit(0 if ok else 1)
         cell.done.set()
+        faulthandler.cancel_dump_traceback_later()
         _cell = None
         _finish(cell, ok)
 

@@ -199,8 +199,12 @@ export async function runCode(
     run.refused = tally.refused
     if (!done || done.lost) await drop($, key)
     if (!done) {
+      const why = kernel.isStoppedByUser
+        ? 'The user stopped this run. It did not answer, so its'
+        : `The ${language} process ended, and its`
+
       return {
-        deny: `The ${language} process exited and its variables are lost. The next call starts a new one. ${kernel.errors}`.trim(),
+        deny: `${why} variables are lost. The next call starts a new one. ${kernel.errors}`.trim(),
       }
     }
 

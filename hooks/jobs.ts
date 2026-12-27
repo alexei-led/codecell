@@ -1,6 +1,6 @@
 import type { EngineInterface } from 'claude-code'
 import type { Language, View } from '../types'
-import { type Kernel, send } from './kernel'
+import { interrupt, type Kernel } from './kernel'
 
 export type Job = {
   id: string
@@ -40,6 +40,6 @@ export async function stopJob($: EngineInterface, id: string, isStoppedByUser = 
 
   if (!job) return false
   job.kernel.isStoppedByUser = isStoppedByUser
-  await send($, job.kernel, { type: 'interrupt' })
+  await interrupt($, job.kernel)
   return true
 }

@@ -33,7 +33,7 @@ In the code:
 - bash(command) runs Claude Code's Bash tool, and tool(name, **input) runs any other: tool("Read", file_path=...), tool("Edit", file_path=..., old_string=..., new_string=...), tool("mcp__server__name", ...). The session's permission rules apply. Each returns the tool's text, with the structured result in .data, and raises ToolError when the call is refused or fails. In ts they are async and take an object: await tool("Read", { file_path }).
 - Use bash() for git and gh. Change source files with Edit, so the user sees a diff.
 - Write temporary files to tempfile.gettempdir() or os.tmpdir(): a folder of this session's own, deleted at its end. Put nothing in the project that the user did not ask for, and do not install packages: use the standard library or what the project has.
-- Independent tool calls can run in parallel, with ThreadPoolExecutor or Promise.all.
+- Do not run many independent commands or tool calls one by one: use ThreadPoolExecutor or Promise.all.
 - background: true is for work of minutes. It runs in a fresh interpreter, without your variables, for up to ${limits.backgroundTimeout} seconds, and returns at once; a message brings the output. jobs() lists what runs, stop(id) ends one.
 
 Use Bash for a single plain command, such as git status or a test run.`

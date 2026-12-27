@@ -71,10 +71,15 @@ class Cell:
 
 
 class Kernel:
-    def __init__(self, language, cwd, job=False, temp=None):
+    def __init__(self, language, cwd, job=False, temp=None, pipe_errors=False):
         env = ["env", *(["CODECELL_JOB=1"] if job else []), *([f"TMPDIR={temp}"] if temp else [])]
         self.process = subprocess.Popen(
-            [*env, *ARGV[language]], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, cwd=cwd
+            [*env, *ARGV[language]],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE if pipe_errors else None,
+            text=True,
+            cwd=cwd,
         )
         self.cells = 0
         self.ready = json.loads(self.process.stdout.readline())
@@ -346,6 +351,12 @@ SCENARIOS = {
     },
     "const and let can be declared again": {"ts": [Cell("const z = 1"), Cell("const z = 20; let w = [1]", "")]},
     "top-level for await works": {"ts": [Cell("for await (const v of [Promise.resolve(1)]) console.log(v)", "1\n")]},
+    "a cell can start with a block": {
+        "ts": [Cell("{ const n = 1; console.log(n) }", "1\n"), Cell("({ a: 1 }).a", "1\n"), Cell("{ oops", ok=False)]
+    },
+    "require finds built-in modules and the project's": {
+        "ts": [Cell("const { join } = require('node:path'); join('a', require('dep'))", "a/package\n")]
+    },
     "a comparison is printed, unlike an assignment": {
         "ts": [Cell("let n = 9", ""), Cell("n += 1", ""), Cell("n <= 5", "false\n")]
     },
@@ -374,6 +385,14 @@ SCENARIOS = {
 def test_scenario(shared, language, cells):
     for cell in cells:
         shared(language).check(cell)
+
+
+def test_a_time_limit_ends_code_that_blocks_python(project):
+    kernel = Kernel("py", project, pipe_errors=True)
+    code = "import re\nre.match('(a+)+$', 'a' * 60 + 'b')"
+    kernel.send({"type": "exec", "id": 1, "code": code, "timeout": 0.1})
+    assert kernel.process.wait(HANG) == 1
+    assert '"<cell 1>", line 2' in kernel.process.stderr.read()
 
 
 @pytest.mark.parametrize(

@@ -166,6 +166,16 @@ export async function receive(
   }
 }
 
+/** The user's or the code's stop. A kernel that does not answer it is closed. */
+export async function interrupt($: EngineInterface, kernel: Kernel) {
+  const { cells } = kernel
+
+  await send($, kernel, { type: 'interrupt' })
+  $.clock.after(STOP_MS, () => {
+    if (kernel.isBusy && kernel.cells === cells) void closeKernel($, kernel)
+  })
+}
+
 async function stopCell($: EngineInterface, kernel: Kernel) {
   try {
     await send($, kernel, { type: 'interrupt' })

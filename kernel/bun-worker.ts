@@ -1,4 +1,5 @@
 /** Runs the cells of bun.ts and holds their variables. */
+import { createRequire } from 'node:module'
 import vm from 'node:vm'
 
 declare const self: Worker
@@ -39,14 +40,26 @@ const bash = (command: string, input: Record<string, unknown> = {}) =>
 const jobs = async () => (await tool('@jobs')).data
 const stop = async (id: string) => String(await tool('@stop', { id }))
 
-Object.assign(globalThis, { tool, bash, jobs, stop, ToolError })
+const require = createRequire(`${process.cwd()}/`)
+
+Object.assign(globalThis, { tool, bash, jobs, stop, ToolError, require })
 
 // `x = 5` and `const x = 5` have a value too. Printing it would be noise.
 const ASSIGNS =
   /^(?:[\w$.]+|\{[^=]*\}|\[[^=]*\]) (?:\+|-|\*\*?|\/|%|&&?|\|\|?|\^|\?\?|<<|>>>?)?=(?![=>])/
 
+function transpile(code: string) {
+  try {
+    return transpiler.transformSync(code)
+  } catch (error) {
+    if (!code.trimStart().startsWith('{')) throw error
+    // It was read as an object. After a semicolon it is a block.
+    return transpiler.transformSync(`;${code}`)
+  }
+}
+
 async function execute(code: string, name: string) {
-  const script = transpiler.transformSync(code)
+  const script = transpile(code)
   const last = script.split('__proto__: null,\n').at(-1)!.trimStart()
 
   sources.set(name, script.split('\n'))

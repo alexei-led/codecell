@@ -1,6 +1,6 @@
 import type { EngineInterface, PluginOptions } from 'claude-code'
 import type { Language } from '../types'
-import { closeKernel, type Kernel, openKernel, send, settle } from './kernel'
+import { closeKernel, interrupt, type Kernel, openKernel, settle } from './kernel'
 
 export const LANGUAGES: Language[] = ['python', 'ts']
 
@@ -94,7 +94,7 @@ export async function stopMain($: EngineInterface) {
 
     if (!kernel?.isBusy) continue
     kernel.isStoppedByUser = true
-    await send($, kernel, { type: 'interrupt' })
+    await interrupt($, kernel)
   }
 }
 
