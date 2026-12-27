@@ -1,39 +1,40 @@
 import type { EngineInterface, PluginOptions } from 'claude-code'
 
-// A version command answers at once. A slow one must not hold the tool list.
-const PROBE_MS = 5000
+const LOOKUP_MS = 5000
 
-const words = (command: unknown) =>
-  String(command ?? '')
-    .split(/\s+/)
-    .filter(Boolean)
+// `command -v` and `[` run no program, so both are asked in the project, where the
+// interpreter starts and finds what they find.
+const FIND = 'command -v "$1" >/dev/null'
+// What kernel/python.sh can start.
+const FIND_PYTHON =
+  'command -v python3 >/dev/null || command -v uv >/dev/null || [ -x "$VIRTUAL_ENV/bin/python" ] || [ -x .venv/bin/python ]'
 
-/** The first line a command prints, or undefined when it does not run. */
-async function says($: EngineInterface, argv: string[]) {
-  // From `/`: a command started in the project could run the project's files.
-  const ran = await $.process
-    .run(argv, { cwd: '/', timeoutMs: PROBE_MS })
-    .catch(() => undefined)
-
-  return ran?.exitCode === 0 ? ran.stdout.trim().split('\n')[0] : undefined
-}
-
-/** What each language runs on here, for the tool's text. */
+/** Which interpreters are here, for the tool's text. No versions: to learn one runs it. */
 export async function findRuntimes($: EngineInterface, options: PluginOptions) {
-  const { CLAUDE_PLUGIN_ROOT } = await $.process.hookEnv()
-  const script = `${CLAUDE_PLUGIN_ROOT}/kernel/runtimes.sh`
-  const python = words(options.python)
-  const bun = words(options.bun)
+  const root = await $.session.root()
+  const first = (option: unknown) =>
+    String(option ?? '')
+      .trim()
+      .split(/\s+/)[0]
+  /** Undefined when the lookup itself failed, which says nothing about the program. */
+  const isHere = (script: string, name = '') =>
+    $.process
+      // Not `sh`: a PATH that points into the project must not choose it.
+      .run(['/bin/sh', '-c', script, 'sh', name], { cwd: root, timeoutMs: LOOKUP_MS })
+      .then(ran => ran.exitCode === 0)
+      .catch(() => undefined)
+  const python = first(options.python)
   const [py, ts] = await Promise.all([
-    says(
-      $,
-      python.length > 0
-        ? [...python, '--version']
-        : ['sh', script, await $.session.root()],
-    ),
-    says($, [...(bun.length > 0 ? bun : ['bun']), '--version']),
+    python ? isHere(FIND, python) : isHere(FIND_PYTHON),
+    isHere(FIND, first(options.bun) || 'bun'),
   ])
-  const missing = 'did not answer a version check'
+  const names = (found: boolean) =>
+    [py === found && 'python', ts === found && 'ts (Bun)'].filter(Boolean).join(', ')
 
-  return `Available here: python ${py ? `is ${py}` : missing}; ts ${ts ? `is Bun ${ts}` : missing}.`
+  return [
+    names(true) && `Available here: ${names(true)}.`,
+    names(false) && `Not found here: ${names(false)}.`,
+  ]
+    .filter(Boolean)
+    .join(' ')
 }

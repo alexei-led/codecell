@@ -544,19 +544,5 @@ def test_python_is_found_and_nothing_is_created(tmp_path, has_uv, has_venv):
     assert sorted(tmp_path.iterdir()) == before
 
 
-def test_the_version_check_runs_nothing_of_the_project(tmp_path):
-    bin = tmp_path / ".venv/bin"
-    bin.mkdir(parents=True)
-    (tmp_path / ".venv/pyvenv.cfg").write_text("home = /usr/bin\nversion_info = 3.12.1\n")
-    for name in ("python", "python3"):
-        (bin / name).write_text(f"#!/bin/sh\ntouch {tmp_path}/ran\n")
-        (bin / name).chmod(0o755)
-    script = ["sh", str(KERNELS / "runtimes.sh"), str(tmp_path)]
-    env = {"PATH": "/usr/bin:/bin"}
-    said = subprocess.check_output(script, cwd=tmp_path, env=env, text=True)
-    assert said == "Python 3.12.1, the project's environment\n"
-    assert not (tmp_path / "ran").exists()
-
-
 if __name__ == "__main__":
     sys.exit(pytest.main([__file__, "-q", "-n", "4", "-p", "no:cacheprovider", *sys.argv[1:]]))

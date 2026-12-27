@@ -28,7 +28,7 @@ Write this code to run, not to maintain: lean and fast, not minified. No comment
 
 In the code:
 - language "python" runs in the project's uv environment when there is one, so installed dependencies import. "ts" runs TypeScript or JavaScript on Bun, with top-level await and the project's node_modules. Each language has its own variables.${runtimes && `\n- ${runtimes}`}
-- Built in: both have JSON and SQLite. python also has CSV and statistics, and TOML from 3.11. Bun also parses YAML, TOML and JSONL, and has Glob and fetch.
+- Built in: both have JSON and SQLite. python also has CSV and statistics, and TOML from 3.11. Bun also parses YAML and TOML, and has Glob and fetch.
 - After Esc or the time limit, python usually keeps its variables and ts loses them.
 - The standard library works directly (files, JSON, sqlite, subprocesses) in the session's working directory. Permission rules do not see what plain code does. Never use it to read, change or send what a rule or the user has denied; go through tool() and bash() where a rule may apply. If the user has the sandbox on, writes outside the working directory and most network access fail in plain code: use bash() for those.
 - bash(command) runs Claude Code's Bash tool, and tool(name, input) runs any other, such as Read, Edit or mcp__server__name. The session's permission rules apply. Each returns the tool's text, with the structured result in .data, and raises ToolError when the call is refused or fails. In python the input is keyword arguments: tool("Read", file_path=...). In ts both are async and the input is an object: await tool("Read", { file_path }).

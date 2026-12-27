@@ -74,18 +74,18 @@ Background job (`background: true`): put everything the job needs in its code, b
 
 ## Standard library first
 
-| Need               | Python                                                   | TypeScript (Bun)                                                   |
-| ------------------ | -------------------------------------------------------- | ------------------------------------------------------------------ |
-| Git-tracked files  | `bash("git ls-files").splitlines()`                      | `(await bash("git ls-files")).trim().split("\n")`                  |
-| Glob               | `pathlib.Path(".").glob("**/*.ts")`                      | `await Array.fromAsync(new Bun.Glob("**/*.ts").scan("."))`         |
-| JSONL              | `[json.loads(l) for l in open(p, encoding="utf-8")]`     | `Bun.JSONL.parse(await Bun.file(p).text())`                        |
-| CSV, quoted fields | `csv.DictReader(open(p, newline="", encoding="utf-8"))`  | None built in. `split(",")` is wrong                               |
-| TOML               | `tomllib.load(open(p, "rb"))` (3.11+)                    | `Bun.TOML.parse(s)`                                                |
-| YAML               | None built in                                            | `Bun.YAML.parse(s)`                                                |
-| Group rows         | `collections.defaultdict(list)`                          | `Object.groupBy(rows, r => r.route)`                               |
-| Count by key       | `collections.Counter(keys).most_common(5)`               | `Object.groupBy(keys, k => k)`, then sort by length                |
-| p95, linear        | `statistics.quantiles(xs, n=20, method="inclusive")[18]` | None built in                                                      |
-| HTTP with timeout  | `urllib.request.urlopen(url, timeout=5)`                 | `await fetch(url, { signal: AbortSignal.timeout(5000) })`          |
-| SQLite, read-only  | `sqlite3.connect(f"file:{p}?mode=ro", uri=True)`         | `new (await import("bun:sqlite")).Database(p, { readonly: true })` |
+| Need               | Python                                                   | TypeScript (Bun)                                                        |
+| ------------------ | -------------------------------------------------------- | ----------------------------------------------------------------------- |
+| Git-tracked files  | `bash("git ls-files").splitlines()`                      | `(await bash("git ls-files")).trim().split("\n")`                       |
+| Glob               | `pathlib.Path(".").glob("**/*.ts")`                      | `await Array.fromAsync(new Bun.Glob("**/*.ts").scan("."))`              |
+| JSONL              | `[json.loads(l) for l in open(p, encoding="utf-8")]`     | `(await Bun.file(p).text()).trim().split("\n").map(l => JSON.parse(l))` |
+| CSV, quoted fields | `csv.DictReader(open(p, newline="", encoding="utf-8"))`  | None built in. `split(",")` is wrong                                    |
+| TOML               | `tomllib.load(open(p, "rb"))` (3.11+)                    | `Bun.TOML.parse(s)`                                                     |
+| YAML               | None built in                                            | `Bun.YAML.parse(s)`                                                     |
+| Group rows         | `collections.defaultdict(list)`                          | `Object.groupBy(rows, r => r.route)`                                    |
+| Count by key       | `collections.Counter(keys).most_common(5)`               | `Object.groupBy(keys, k => k)`, then sort by length                     |
+| p95, linear        | `statistics.quantiles(xs, n=20, method="inclusive")[18]` | None built in                                                           |
+| HTTP with timeout  | `urllib.request.urlopen(url, timeout=5)`                 | `await fetch(url, { signal: AbortSignal.timeout(5000) })`               |
+| SQLite, read-only  | `sqlite3.connect(f"file:{p}?mode=ro", uri=True)`         | `new (await import("bun:sqlite")).Database(p, { readonly: true })`      |
 
 For the project's own helpers, import them: `from tools.db import q`, `import { q } from "./lib/db"`.

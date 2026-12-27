@@ -177,26 +177,31 @@ test('Code asks for permission, in a sandbox too', () => {
   expect(codeTool(readLimits({})).isDestructive).toBe(true)
 })
 
-test('the tool’s text names what runs here, asked from outside the project', async () => {
-  const folders: (string | undefined)[] = []
-  const $ = {
-    process: {
-      hookEnv: async () => ({ CLAUDE_PLUGIN_ROOT: '/mod' }),
-      run: async (argv: readonly string[], init: { cwd?: string }) => {
-        folders.push(init.cwd)
-        if (argv[0] === 'bun') throw new Error('not found')
-        return { exitCode: 0, stdout: 'Python 3.12.1\n' }
-      },
-    },
-    session: { root: async () => '/project' },
-  } as never
-  const line = await findRuntimes($, {})
+test('the tool’s text names what is here, and nothing about a lookup that failed', async () => {
+  const cases: [(number | 'fails')[], string][] = [
+    [[0, 0], 'Available here: python, ts (Bun).'],
+    [[0, 1], 'Available here: python. Not found here: ts (Bun).'],
+    [[1, 'fails'], 'Not found here: python.'],
+    [['fails', 'fails'], ''],
+  ]
 
-  expect(line).toBe(
-    'Available here: python is Python 3.12.1; ts did not answer a version check.',
+  for (const [[python, bun], line] of cases) {
+    const $ = {
+      process: {
+        run: async (argv: readonly string[]) => {
+          const exitCode = argv[4] === 'bun' ? bun : python
+          if (exitCode === 'fails') throw new Error('timed out')
+          return { exitCode }
+        },
+      },
+      session: { root: async () => '/project' },
+    } as never
+
+    expect(await findRuntimes($, {})).toBe(line)
+  }
+  expect(codeTool(readLimits({}), 'Available here: python.').description).toContain(
+    'Available here: python.',
   )
-  expect(folders).toEqual(['/', '/'])
-  expect(codeTool(readLimits({}), line).description).toContain(line)
 })
 
 test('only commands that code replaces are steered', () => {
