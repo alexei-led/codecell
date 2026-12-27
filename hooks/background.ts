@@ -99,10 +99,9 @@ async function finishJob(
   )
   const runMs = Date.now() - job.startedAt
   const outcome = outcomeOf(done, kernel)
-  const printed = done?.output.trimEnd() || lastWords(kernel) || 'No output came through.'
-  const output = printed + cutNote(tally)
+  const output = done?.output.trimEnd() || lastWords(kernel) || 'No output came through.'
   const by = kernel.isStoppedByUser ? 'the user stopped it' : outcome
-  const end = `Background ${TOOL} ${job.id} ended (${by}) after ${clock(runMs)}.`
+  const end = `Background ${TOOL} ${job.id} ended (${by}) after ${clock(runMs)}.${cutNote(tally)}`
   const ended: Usage = {
     tool: TOOL,
     codeChars: code.length,

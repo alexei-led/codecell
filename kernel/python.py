@@ -28,7 +28,6 @@ import linecache
 import os
 import platform
 import queue
-import shutil
 import signal
 import sys
 import tempfile
@@ -40,7 +39,7 @@ from pathlib import Path
 from typing import Any
 
 OUTPUT_LIMIT = 30_000  # bytes returned to the model per cell
-WHOLE_LIMIT = 100_000_000  # bytes of a cut output that go to a file: an endless loop prints more
+WHOLE_LIMIT = 10_000_000  # bytes of a cut output that go to a file: an endless loop prints more
 KILL_GRACE = 5  # seconds a cell gets to unwind after an interrupt
 
 _requests = os.fdopen(os.dup(0), encoding="utf-8")
@@ -99,10 +98,10 @@ def _take_output(name):
         cut = f"{size - 2 * half} bytes cut"
         if name and size <= WHOLE_LIMIT:
             with contextlib.suppress(OSError):  # the cell can have deleted the folder
+                data = os.pread(fd, size, 0)
                 whole = Path(tempfile.gettempdir(), name)
-                shutil.copyfile(_capture.name, whole)
-                last = whole.read_bytes().count(b"\n") - tail.count("\n")
-                first = head.count("\n") + 1
+                whole.write_bytes(data)
+                first, last = (data.count(b"\n", 0, end) + 1 for end in (half, size - half - 1))
                 cut += f", lines {first} to {last}. All of it is in {whole}: search that, do not run the code again"
         text = f"{head}\n... [{cut}] ...\n{tail}"
     os.ftruncate(fd, 0)
@@ -167,12 +166,14 @@ def tool(name, input=None, /, **arguments):
     text = Path(saved).read_text("utf-8", "replace") if saved else reply.get("text") or ""
     result = ToolResult(text)
     result.data = reply.get("data")
+    if saved and isinstance(result.data, dict) and "stdout" in result.data:
+        result.data["stdout"] = text  # it came cut, as the text did
     return result
 
 
-def bash(command, **arguments):
+def bash(command, input=None, **arguments):
     """Run a command through Claude Code's Bash tool."""
-    return tool("Bash", command=command, **arguments)
+    return tool("Bash", input, command=command, **arguments)
 
 
 def jobs():
@@ -207,25 +208,32 @@ _main.__dict__.update(tool=tool, bash=bash, jobs=jobs, stop=stop, ToolError=Tool
 sys.modules["__main__"] = _main
 
 
-def _evaluate(tree, name, mode):
-    code = compile(tree, name, mode, ast.PyCF_ALLOW_TOP_LEVEL_AWAIT)
-    value = eval(code, _main.__dict__)
-    if not code.co_flags & inspect.CO_COROUTINE:
-        return value
-    import asyncio  # slow to load, and few cells await
-
-    return asyncio.run(value)
+async def _run_parts(parts):
+    value = None
+    for part in parts:
+        value = eval(part, _main.__dict__)
+        if part.co_flags & inspect.CO_COROUTINE:
+            value = await value
+    return value
 
 
 def _execute(code, name):
     linecache.cache[name] = (len(code), None, code.splitlines(True), name)
     tree = ast.parse(code, name)
     last = tree.body.pop() if tree.body and isinstance(tree.body[-1], ast.Expr) else None
-    _evaluate(tree, name, "exec")
+    value = None
+    parts = [compile(tree, name, "exec", ast.PyCF_ALLOW_TOP_LEVEL_AWAIT)]
     if last is not None:
-        value = _evaluate(ast.Expression(last.value), name, "eval")
-        if value is not None:
-            print(repr(value))
+        parts.append(compile(ast.Expression(last.value), name, "eval", ast.PyCF_ALLOW_TOP_LEVEL_AWAIT))
+    if any(part.co_flags & inspect.CO_COROUTINE for part in parts):
+        import asyncio  # slow to load, and few cells await
+
+        value = asyncio.run(_run_parts(parts))  # one loop, so that the last line finds the tasks of the others
+    else:
+        for part in parts:
+            value = eval(part, _main.__dict__)
+    if value is not None:
+        print(repr(value))
 
 
 def _run(cell):
@@ -243,8 +251,8 @@ def _run(cell):
         _mend_streams()
         report = traceback.TracebackException.from_exception(error)
         # The kernel's own frames, and those of asyncio under a top-level await.
-        frames = itertools.dropwhile(lambda frame: not frame.filename.startswith("<cell "), report.stack)
-        frames = [frame for frame in frames if frame.filename != __file__]
+        frames = list(itertools.dropwhile(lambda frame: not frame.filename.startswith("<cell "), report.stack))
+        frames = [frame for frame in frames or report.stack if frame.filename != __file__]
         report.stack = traceback.StackSummary.from_list(frames)
         print("".join(report.format()), end="")
     return False

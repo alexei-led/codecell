@@ -6,23 +6,22 @@
  * kernel, since the variables go with the worker.
  */
 import {
-  copyFileSync,
   createReadStream,
   existsSync,
   fstatSync,
   ftruncateSync,
   mkdirSync,
   openSync,
-  readFileSync,
   readSync,
   utimesSync,
+  writeFileSync,
   writeSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 
 const OUTPUT_LIMIT = 30_000 // bytes returned to the model per cell
 // Bytes of a cut output that go to a file: an endless loop prints more.
-const WHOLE_LIMIT = 100_000_000
+const WHOLE_LIMIT = 10_000_000
 
 const outputPath = process.env.CODECELL_OUTPUT!
 const isJob = Boolean(process.env.CODECELL_JOB)
@@ -56,22 +55,26 @@ function read(from: number, length: number) {
  */
 function shorten(size: number, name?: string) {
   const half = OUTPUT_LIMIT / 2
-  const [head, tail] = [read(0, half), read(size - half, half)]
-  const lines = (text: string) => text.split('\n').length - 1
   let cut = `${size - 2 * half} bytes cut`
 
   if (name && size <= WHOLE_LIMIT)
     try {
       const whole = `${tmpdir()}/${name}`
+      const bytes = Buffer.alloc(size)
+      const lineAt = (end: number) => {
+        let line = 1
 
-      copyFileSync(outputPath, whole)
-      const last = lines(readFileSync(whole, 'utf8')) - lines(tail)
+        for (let at = 0; at < end; at++) if (bytes[at] === 10) line++
+        return line
+      }
 
-      cut += `, lines ${lines(head) + 1} to ${last}. All of it is in ${whole}: search that, do not run the code again`
+      readSync(captured, bytes, 0, size, 0)
+      writeFileSync(whole, bytes)
+      cut += `, lines ${lineAt(half)} to ${lineAt(size - half - 1)}. All of it is in ${whole}: search that, do not run the code again`
     } catch {
       // The cell can have deleted the folder.
     }
-  return `${head}\n... [${cut}] ...\n${tail}`
+  return `${read(0, half)}\n... [${cut}] ...\n${read(size - half, half)}`
 }
 
 function finish(ok: boolean, end?: { note: string; stopped?: Stopped }) {

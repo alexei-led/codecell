@@ -63,15 +63,22 @@ test('the code gets the file with the whole of a long output', async ($, on) => 
 })
 
 // Else code that filters such an output finds a part and answers with it.
-test('the model is told when the code got a failed output without its middle', async ($, on) => {
-  let text = 'Exit code 1\nFAILED a\n... [20012 characters truncated] ...\nFAILED z'
+test('the model is told when the code got only a part of an output', async ($, on) => {
+  const failed = (text: string) => ({ isError: true, result: text, text }) as const
+  const cut = failed('Exit code 1\n\n... [20012 characters truncated] ...\n\nFAILED z')
+  const unsaved = { result: { unsavedOutputNote: 'not saved' }, text: 'the start' }
+  const whole = failed('Exit code 1\nx.ts:9: [20012 characters truncated]')
+  let value: typeof cut | typeof unsaved = cut
 
   fakeKernel(on, 'Bash', { command: 'make test' })
-  on('agent.call', () => ({ value: { isError: true, result: text, text } }))
-  expect((await runCell($)).result).toMatch(/\(Bash make: .* cut the middle .*"; true"/)
+  on('agent.call', () => ({ value }))
+  expect((await runCell($)).result).toMatch(/\(Bash make: Claude Code cut the output/)
 
-  text = 'Exit code 1'
-  expect((await runCell($)).result).toBe(text)
+  value = unsaved
+  expect((await runCell($)).result).toMatch(/\(Bash make: Claude Code cut the output/)
+
+  value = whole
+  expect((await runCell($)).result).toBe(whole.text)
 })
 
 test('a call ends when its code cannot be answered', async ($, on) => {

@@ -69,7 +69,7 @@ Sources: [Code Mode](https://code.claude.com/docs/en/code-mode), [changelog](htt
 | Wall time                                | 93 s            | 88 s         |
 
 - No saving in total tokens, cost, time or accuracy. About half the tool output entered the conversation.
-- The mod of that test added about 1,000 tokens to each request. With the shorter texts, at the default `use` level on Claude Code 2.1.358, it adds about 1,100.
+- The mod of that test added about 1,000 tokens to each request. With the shorter texts, at the default `use` level on Claude Code 2.1.358, it adds about 1,200.
 - The `Code` calls in the test made no `bash()` or `tool()` call. The test compares persistent Python with Bash, not tool calls from code.
 - The first grader was too strict about names (`Class.method`). The table shows the corrected result. The strict scores are 8 and 7.
 - Three runs per case, small synthetic tasks, one model: an indication, not a proof. Long sessions, large data and MCP tools were not measured.

@@ -56,7 +56,7 @@ def slowly(_call):
 
 def saved_to_a_file(_call):
     """What Claude Code gives for a long output: the start of it, and the file with all of it."""
-    return {"text": "the start", "saved": __file__}
+    return {"text": "the start", "data": {"stdout": "the start"}, "saved": __file__}
 
 
 def echo(call):
@@ -179,7 +179,7 @@ def table(rows):
 
 
 # 15,000 bytes at each end stay.
-BIG = {"has": ("bytes cut, lines 1612 to 18636. All of it is in ", "line 1610\n", "line 19999\n")}
+BIG = {"has": ("bytes cut, lines 1612 to 18637. All of it is in ", "line 1610\n", "line 19999\n")}
 WHOLE = len(Path(__file__).read_text())
 
 SCENARIOS = {
@@ -233,8 +233,14 @@ SCENARIOS = {
         "ts": [Cell("const r = await bash('ls'); console.log(`${r}`, r.data.n, r.trim())", "ran ls 1 ran ls\n")],
     },
     "a long command output arrives whole": {
-        "py": [Cell("print(len(bash('x')))", f"{WHOLE}\n", reply=saved_to_a_file)],
-        "ts": [Cell("console.log((await bash('x')).length)", f"{WHOLE}\n", reply=saved_to_a_file)],
+        "py": [Cell("r = bash('x'); print(len(r), len(r.stdout))", f"{WHOLE} {WHOLE}\n", reply=saved_to_a_file)],
+        "ts": [
+            Cell(
+                "const r = await bash('x'); console.log(r.length, r.data.stdout.length)",
+                f"{WHOLE} {WHOLE}\n",
+                reply=saved_to_a_file,
+            )
+        ],
     },
     # The names the mod's bridge answers to.
     "jobs() and stop() reach the mod": {
@@ -280,6 +286,7 @@ SCENARIOS = {
                 "open(whole).read().split('\\n')[10000]",
                 "'line 10000'\n",
             ),
+            Cell("print('y' * 200000)", has=("[170001 bytes cut, lines 1 to 1. ",)),
         ],
         "ts": [
             Cell("for (let i = 0; i < 20000; i++) console.log('line', i)", **BIG),
@@ -396,6 +403,11 @@ SCENARIOS = {
             Cell("import asyncio; await asyncio.sleep(9)", ok=False, stopped="timeout", timeout=0.3),
             Cell("async def f(): return 1 / 0"),
             Cell("await f()", ok=False, has=("ZeroDivisionError",), lacks=("asyncio",)),
+            Cell(
+                "async def g(i): return i\nts = [asyncio.create_task(g(i)) for i in (1, 2)]\nawait asyncio.gather(*ts)",
+                "[1, 2]\n",
+            ),
+            Cell("await bash('ls', {'timeout': 9})", "'ran ls'\n"),
             Cell("r.file", "'a'\n"),
         ]
     },

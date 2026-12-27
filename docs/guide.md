@@ -9,13 +9,13 @@
 | `jobs()`, `stop("job1")`    | `await jobs()`, `await stop("job1")`   | Background jobs               |
 
 - A call returns the text that the model would read. `.data` holds the structured result.
-- Python also takes a call as TypeScript writes it, `await tool("Read", {"file_path": p})`, and finds the data without `.data`: `r.stdout`, `r["file"]`. Top-level `await` works for other code too.
+- Python also takes a call as TypeScript writes it, `await tool("Read", {"file_path": p})`, and finds the data without `.data`: `r.stdout`, `r["file"]`. Top-level `await` works for other code too. Each call to `Code` has an event loop of its own, so a task does not go on in the next one.
 - A refused or failed call raises `ToolError`.
 - Code cannot start another `Code` call.
 - The last expression is printed. In Python it is the `repr`, so use `print()` for text.
-- Printed output over 30,000 bytes is cut in the middle. The result names the lines that were cut and a file that holds all of it, up to 100 MB. The file goes with the interpreter, so a background job has none.
+- Printed output over 30,000 bytes is cut in the middle. The result names the lines that were cut and a file that holds all of it, up to 10 MB. The file goes with the interpreter, so a background job has none.
 - `bash()` gives the code the whole output, also when it is long. Claude Code cuts it only for the model.
-- Of a command that fails, Claude Code gives the code only about 10,000 characters, without the middle. The result says so. To get all of it, end the command with `; true`.
+- Two outputs reach the code cut, and the result says so. Of a command that fails, Claude Code gives about 10,000 characters, without the middle: end the command with `; true` to get all of it. Of a long output that it could not save to disk, it gives the start.
 - The `Read` text has line numbers. `.data["file"]["content"]` has the file as it is.
 
 ## One step, one call
