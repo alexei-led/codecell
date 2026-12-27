@@ -7,7 +7,7 @@ import {
   update,
 } from 'claude-code'
 import type { Call } from '../types'
-import { isLong, readCall, readView } from './live'
+import { type Change, isLong, readCall, readView, textOf } from './live'
 import { clock, ENDINGS, linesOf, plural, short, titleOf } from './text'
 
 // Whether the user opened or closed a card. Null: neither.
@@ -34,13 +34,47 @@ const OUTPUT_CHARS = 1200
 const amount = (chars: number) =>
   chars < 1000 ? String(chars) : `${Math.round(chars / 1000)}k`
 
-/** `0.8 s · 2 calls · 38k chars stayed in the code` */
+// Lines of diff in a folded card, and in an open one.
+const DIFF_LINES = 24
+const DIFF_LINES_OPEN = 200
+
+/** The changes that fit. A diff cut in the middle does not draw, so each is whole. */
+export function fitting(changes: Change[], isOpen: boolean) {
+  let room = isOpen ? DIFF_LINES_OPEN : DIFF_LINES
+
+  return changes.filter(({ lines }) => {
+    if (lines > room) return false
+    room -= lines
+    return true
+  })
+}
+
+const NAMED_FILES = 3
+
+/** `edited a.ts, b.ts, c.ts +2` */
+const editsOf = ({ edited = [] }: Call) => {
+  const more = edited.length - NAMED_FILES
+
+  return (
+    edited.length > 0 &&
+    `edited ${edited.slice(0, NAMED_FILES).join(', ')}${more > 0 ? ` +${more}` : ''}`
+  )
+}
+
+/** What the user should not miss: the code hides the flag that asks for it. */
+export const warningOf = ({ unsandboxed = 0 }: Call) =>
+  unsandboxed > 0
+    ? `⚠ ${plural(unsandboxed, 'command')} asked to run outside the sandbox`
+    : undefined
+
+/** `0.8 s · 2 calls · edited a.ts · 38k chars stayed in the code` */
 export const factsOf = (call: Call) =>
   [
     call.jobId,
     ENDINGS[call.outcome],
     call.runMs > 0 && `${(call.runMs / 1000).toFixed(1)} s`,
     call.calls > 0 && plural(call.calls, 'call'),
+    editsOf(call),
     call.keptChars >= 1000 && `${amount(call.keptChars)} chars stayed in the code`,
     call.note && `refused: ${call.note}`,
   ]
@@ -106,6 +140,10 @@ export async function drawCall($: EngineInterface, e: RenderInput<'ToolUse'>) {
   const more =
     cut > 0 ? plural(cut, 'more line') : shown.length < text.length ? 'more' : undefined
 
+  const changes = isRunning ? [] : (textOf(id)?.changes ?? [])
+  const drawn = fitting(changes, isOpen)
+  const undrawn = changes.length - drawn.length
+
   const toggle = (key: string, label: string) =>
     canClick ? (
       <Button
@@ -132,6 +170,7 @@ export async function drawCall($: EngineInterface, e: RenderInput<'ToolUse'>) {
         .filter(Boolean)
         .join(' · ')
     : call && factsOf(call)
+  const warning = call && warningOf(call)
 
   return (
     <Box
@@ -168,6 +207,19 @@ export async function drawCall($: EngineInterface, e: RenderInput<'ToolUse'>) {
       {isFailed && cut > 0 && toggle('output', `▸ ${plural(cut, 'line')} above`)}
       {printed.length > 0 && <Text>{shown}</Text>}
       {!isFailed && more && toggle('output', `▸ ${more}`)}
+      {drawn.map(({ file, diff }, n) => (
+        <Box flexDirection="column">
+          {file !== drawn[n - 1]?.file && <Text dimColor>{file}</Text>}
+          <Code source={diff} format="diff" path={file} wrap="truncate-end" />
+        </Box>
+      ))}
+      {undrawn > 0 &&
+        (isOpen ? (
+          <Text dimColor>{plural(undrawn, 'more change')}: see git diff</Text>
+        ) : (
+          toggle('changes', `▸ ${plural(undrawn, 'more change')}`)
+        ))}
+      {warning && <Text color="warning">{warning}</Text>}
       {facts && <Text dimColor>{facts}</Text>}
     </Box>
   )

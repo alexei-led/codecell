@@ -126,7 +126,7 @@ async function finishJob(
     title,
     code,
     output,
-    refused: tally.refused,
+    tally,
   })
   await save($)
   await publish($)

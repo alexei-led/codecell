@@ -10,7 +10,7 @@ import type { Call, Language, Outcome, View } from '../types'
 import { type Tally, waitedMs } from './bridge'
 import { listJobs } from './jobs'
 import { idle } from './pool'
-import { clock, ENDINGS, plural, short } from './text'
+import { clean, clock, ENDINGS, lineOf, plural, short } from './text'
 import type { Usage } from './usage'
 
 const SHOW_AFTER_MS = 3000
@@ -61,8 +61,28 @@ let isCollapsed = false
 let active: { text: string; at: number } | undefined
 let timer: Timer | undefined
 
-// Code and output of the recent calls. In memory only: they can hold private data.
-const texts = new Map<string, { code: string; output: string }>()
+/** One changed place in a file, as a unified diff. `file`: its path in the project. */
+export type Change = { file: string; diff: string; lines: number }
+
+// Code, output and changes of the recent calls. In memory only: they can hold private data.
+const texts = new Map<string, { code: string; output: string; changes: Change[] }>()
+
+const nameOf = (path: string) => lineOf(path.split('/').at(-1) ?? '')
+
+// A drawing has a limit in characters, and a line of generated code can pass it alone.
+const LINE_CHARS = 200
+
+const changesOf = (root: string, tally?: Tally): Change[] =>
+  [...(tally?.edited ?? [])].flatMap(([path, hunks]) =>
+    hunks.map(({ oldStart, oldLines, newStart, newLines, lines }) => ({
+      file: lineOf(path.startsWith(`${root}/`) ? path.slice(root.length + 1) : path),
+      diff: [
+        `@@ -${oldStart},${oldLines} +${newStart},${newLines} @@`,
+        ...lines.map(line => clean(line).slice(0, LINE_CHARS)),
+      ].join('\n'),
+      lines: lines.length,
+    })),
+  )
 
 export const textOf = (id: string) => texts.get(id)
 
@@ -174,14 +194,15 @@ type Finished = {
   title: string
   code: string
   output: string
-  /** An inner call that was refused. */
-  refused?: string
+  /** What the code's own tool calls came to. Missing when it did not run. */
+  tally?: Tally
 }
 
 /** Keeps a finished call for its card and the pane. */
 export async function keep($: EngineInterface, usage: Usage, finished: Finished) {
-  const { id, jobId, title, code, output, refused } = finished
+  const { id, jobId, title, code, output, tally } = finished
   const { outcome, innerCalls, innerChars = 0 } = usage
+  const refused = tally?.refused
 
   if (refused) problem = { text: `refused: ${refused}`, callId: id }
   else if (PROBLEMS.includes(outcome))
@@ -202,10 +223,15 @@ export async function keep($: EngineInterface, usage: Usage, finished: Finished)
     keptChars: innerChars,
     note: refused,
     tools: innerCalls,
+    edited: [...(tally?.edited.keys() ?? [])].map(nameOf),
+    // Without a sandbox the flag changes nothing.
+    unsandboxed: usage.isSandboxed ? tally?.unsandboxed : 0,
   }
 
   recent = [ended, ...recent].slice(0, RECENT)
-  texts.set(id, { code, output })
+  const root = await $.session.root().catch(() => '')
+
+  texts.set(id, { code, output, changes: changesOf(root, tally) })
   for (const old of texts.keys())
     if (!recent.some(({ id }) => id === old)) texts.delete(old)
   await update($, memberOf(call, { requestId: id }), () => ended).catch(() => {})

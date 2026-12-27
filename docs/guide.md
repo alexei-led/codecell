@@ -98,7 +98,7 @@ Each call is a card. The title says what the code does, in the words of Claude.
 | State   | The card shows                                                                                                              |
 | ------- | --------------------------------------------------------------------------------------------------------------------------- |
 | Running | the first 8 lines of code, and after 3 seconds the time and the latest tool call                                            |
-| Done    | the output and one dim line: `0.8 s · 2 calls · 38k chars stayed in the code`                                               |
+| Done    | the output and one dim line: `0.8 s · 2 calls · edited a.ts · 38k chars stayed in the code`                                 |
 | Failed  | a red frame and the end of the output. For Python also the code around the failing line; a TypeScript error quotes the line |
 
 How to open a card:
@@ -107,6 +107,8 @@ How to open a card:
 | ---------------------------------- | -------------------------------------------- | -------------------------------------------------------- |
 | Fullscreen (`"tui": "fullscreen"`) | opens and folds that card                    | opens all cards, if `verbose` is off                     |
 | Other                              | not possible: the terminal reports no clicks | opens all cards. With `verbose` on, they are always open |
+
+A card draws the diff of what the code changed with `tool("Edit")` and `tool("Write")`, up to 24 lines; open the card for more. For a new file it gives only the name. "Edited" names the files. The diffs of the last 20 calls stay, until a reload. A card does not show what plain code wrote, as with `open()`: use `git diff` for that. A yellow line tells you when commands of the code asked to run outside the sandbox.
 
 "Stayed in the code" counts what tool calls returned to the code. It is the most that the tool can have saved, not a measured saving.
 
@@ -145,9 +147,9 @@ The bar of a running call measures its time limit. Like the limit, it counts the
 
 Versions show when the pane opens. To read them, the mod runs `uv`, `bun` and `python3` with `--version`. It runs nothing of your project for this: not a program inside it or in the active virtual environment, and not a `python` or `bun` command that you set yourself. For Python it reads `pyvenv.cfg` or `.python-version`. A `○` marks a version that is not confirmed: the pane shows the exact interpreter once one holds your variables.
 
-<img alt="The Settings tab: three time limits with arrows and bars, the Bash steering choice and the Python and Bun commands." src="assets/screen-settings.png" width="840">
+<img alt="The Settings tab: three time limits with arrows and bars, and the choices use and steer." src="assets/screen-settings.png" width="840">
 
-<!-- Screenshot of the tab "4 Settings": timeout 120 s, maxTimeout 600 s and backgroundTimeout 3600 s, each with arrows and marked default; steer with deny, hint and off; python auto; the bun command. -->
+<!-- Screenshot of the tab "4 Settings": timeout 120 s, maxTimeout 600 s and backgroundTimeout 3600 s, each with arrows and marked default; use with low, balanced (chosen), high and max; steer with auto (chosen), deny, hint and off. The Python and Bun commands are below, out of sight. -->
 
 | Key                      | Action                                                                           |
 | ------------------------ | -------------------------------------------------------------------------------- |

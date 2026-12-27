@@ -10,7 +10,7 @@ const UNSAFE =
   // biome-ignore lint/suspicious/noControlCharactersInRegex: matching them is the point
   /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g
 
-const clean = (text: string) => text.replace(ESCAPES, '').replace(UNSAFE, '')
+export const clean = (text: string) => text.replace(ESCAPES, '').replace(UNSAFE, '')
 
 /** Text from code or a program, safe to draw. */
 export const linesOf = (text: string) => clean(text).trimEnd().split('\n')

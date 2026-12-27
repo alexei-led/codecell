@@ -1,11 +1,10 @@
 # For agents
 
-The mod already steers Claude. With `steer` set to `deny` or `hint`, it adds a short instruction to the system prompt and a note to the Bash description, and the `Code` description explains the tool. The mod also ships the [`code-patterns` skill](../skills/code-patterns/SKILL.md), which Claude loads when a step needs it.
+The mod already tells Claude when to use `Code`: in the description of the tool and, unless [`use`](install.md#use) is `low`, in the system prompt and the Bash description. To get more or less of it, change `use`. The mod also ships the [`code-patterns` skill](../skills/code-patterns/SKILL.md), which Claude loads when a step needs it.
 
 Add a block below only if:
 
-- Claude still uses Bash loops and long pipelines,
-- you set `steer` to `off`, or
+- one project needs another balance than your `use` option, which holds for all projects, or
 - your project has helpers that Claude does not know.
 
 ## `AGENTS.md` or `CLAUDE.md`

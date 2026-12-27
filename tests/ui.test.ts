@@ -1,5 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
-import { foldOf } from '../hooks/card'
+import { fitting, foldOf } from '../hooks/card'
 import { activityOf } from '../hooks/live'
 import { titleOf } from '../hooks/text'
 import type { View } from '../types'
@@ -144,6 +144,82 @@ for (const [by, refusal, isCut] of [
     expect(JSON.stringify(await band.drawn())).not.toMatch(/refused/)
     await pane.unmount()
     await band.unmount()
+  })
+
+const structuredPatch = [
+  {
+    oldStart: 1,
+    oldLines: 1,
+    newStart: 1,
+    newLines: 1,
+    // A drawing with a control character is refused whole.
+    lines: ['-old line', '+new line\u001b[2K'],
+  },
+]
+
+test('a card draws whole changes only, as many as fit', () => {
+  const change = (lines: number) => ({ file: 'a.ts', diff: '', lines })
+  const [large, small, huge] = [change(30), change(2), change(290)]
+
+  // One that does not fit hides none after it.
+  expect(fitting([large, small, huge], false)).toEqual([small])
+  expect(fitting([huge, large, small], true)).toEqual([large, small])
+})
+
+// The folded code hides both from the user.
+const UNSANDBOXED = { command: 'gh pr list', dangerouslyDisableSandbox: true }
+const done = { value: { result: { structuredPatch }, text: 'done' } }
+
+for (const [what, tool, input, isSandboxed, reply, line] of [
+  [
+    'an edit',
+    'Edit',
+    { file_path: '/project/app/a.ts' },
+    true,
+    done,
+    /app\/a\.ts.*\+new line.*edited a\.ts/,
+  ],
+  ['a command outside the sandbox', 'Bash', UNSANDBOXED, true, done, /1 command asked/],
+  [
+    'a refused one',
+    'Bash',
+    UNSANDBOXED,
+    true,
+    { value: { deny: 'no' } },
+    /1 command asked.*refused: Bash gh/,
+  ],
+  ['the flag with no sandbox', 'Bash', UNSANDBOXED, false, done, /^(?!.*asked)/],
+] as const)
+  test(`a card says what its code did: ${what}`, async ($, on) => {
+    const { sandbox } = fakeKernel(on, tool, input)
+
+    sandbox.enabled = isSandboxed
+    on('agent.call', async (_, e) =>
+      e.tool === 'Code'
+        ? { value: await $.tool.run({ tool: 'Code', tool_use_id: 't1', code: 'x' }) }
+        : reply,
+    )
+    mock.session(on)
+    await $.tool.call({ tool: 'Code', tool_use_id: 't1', code: 'x' })
+
+    const card = await $.ui.mount({
+      plugin: 'codecell',
+      component: 'ToolUse',
+      requestId: 't1',
+      surface: 'terminal',
+      props: {
+        tool: 'Code',
+        tool_use_id: 't1',
+        input: { code: 'x' },
+        output: 'done',
+        isRunning: false,
+        isErrored: false,
+        isInterrupted: false,
+      },
+    } as never)
+
+    expect(JSON.stringify(await card.drawn())).toMatch(line)
+    await card.unmount()
   })
 
 test('a card can open an output of one long line', async $ => {

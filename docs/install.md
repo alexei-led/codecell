@@ -62,7 +62,8 @@ Open `/config`, the Settings tab of the `/codecell` pane, or type `/codecell set
 | `backgroundTimeout` | 3600                             | The default and the longest limit of a background job.                                                                                    |
 | `python`            | empty                            | The Python command. Empty: the environment that uv finds, else `.venv`, else `python3`.                                                   |
 | `bun`               | `bun --no-install --no-env-file` | The Bun command. The flags stop Bun from fetching packages and from loading the `.env` files of the project.                              |
-| `steer`             | `deny`                           | What happens to Bash commands. See the table below.                                                                                       |
+| `use`               | `balanced`                       | How much Claude is told to use `Code`. See [the levels](#use).                                                                            |
+| `steer`             | `auto`                           | What happens to inline code in Bash. See [the table](#steer).                                                                             |
 
 You can also give options at start, for one session:
 
@@ -74,15 +75,27 @@ A project cannot set these options. Its `.claude/settings.json` and `settings.lo
 
 The command of the `python` and `bun` options is split at spaces and runs without a shell. Use absolute paths; `~` is not expanded.
 
+### `use`
+
+| Value      | Claude is told to use `Code`                                                                                                                                                    | Suits                                               |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| `low`      | only for what Bash and the other tools do badly: to compute over data, or to keep it in variables                                                                               | work where you review each command, small models    |
+| `balanced` | for loops, parsing, counts, joins, many similar calls, several edits with their check, and long output. Bash for plain commands, Read for whole files, Edit for a single change | most work                                           |
+| `high`     | for each step of more than one plain command                                                                                                                                    | data work, research, many tool calls                |
+| `max`      | for all commands, reads and searches                                                                                                                                            | long analysis. More of the work is inside the cards |
+
+The level sets the description of `Code`. Except for `low`, it also sets a section of the system prompt and a note on the Bash description. With `max`, more files are read by plain code, which `Read` rules do not see: use it with the [sandbox](permissions.md) on. In our test, all levels gave correct results at about the same cost. What changed was the tools that Claude chose.
+
 ### `steer`
 
-| Value  | Inline Python or JavaScript in Bash (`python3 -c`, `node -e`, heredoc) | Loops and pipelines with three or more text tools | System prompt and Bash description tell Claude to prefer `Code` |
-| ------ | ---------------------------------------------------------------------- | ------------------------------------------------- | --------------------------------------------------------------- |
-| `deny` | refused, with the reason                                               | hint                                              | yes                                                             |
-| `hint` | hint                                                                   | hint                                              | yes                                                             |
-| `off`  | nothing                                                                | nothing                                           | no                                                              |
+| Value  | Inline Python or JavaScript in Bash (`python3 -c`, `node -e`, heredoc)                 |
+| ------ | -------------------------------------------------------------------------------------- |
+| `auto` | follows `use`: `off` for `low`, `hint` for `balanced`, `deny` for `high` and for `max` |
+| `deny` | refused, with the reason                                                               |
+| `hint` | runs. A hint follows when the command starts with it                                   |
+| `off`  | nothing                                                                                |
 
-A hint appears on the first and then on each fifth such command. Subagents get no refusals and no hints. Neither does a session that cannot run `Code`: a rule denies it, `--tools` leaves it out, or `claude -p` has no allow rule for it.
+`steer` does not change what Claude is told: for that, set `use`. A hint appears on the first and then on each fifth such command. Subagents get no refusals and no hints. Neither does a session that cannot run `Code`: a rule denies it, `--tools` leaves it out, or `claude -p` has no allow rule for it.
 
 ## Tune
 
@@ -92,7 +105,8 @@ A hint appears on the first and then on each fifth such command. Subagents get n
 | A long background job stops after an hour        | Raise `backgroundTimeout`                                     |
 | The model asks for more than 600 s and gets less | Raise `maxTimeout`, up to 1140, or ask for a background job   |
 | Bash refuses an inline script that you want      | Set `steer` to `hint` or `off`                                |
-| Claude still uses Bash loops                     | Add the [`AGENTS.md` block](for-agents.md)                    |
+| Claude uses Bash where you want `Code`           | Set `use` to `high` or `max`                                  |
+| Claude uses `Code` where you want Bash or Edit   | Set `use` to `balanced` or `low`                              |
 | The wrong Python runs, or a package is missing   | [Make libraries available](guide.md#make-a-library-available) |
 
 ## Troubleshooting

@@ -182,7 +182,7 @@ test('a background run returns at once and its output comes as a message', async
 // Without the flag the engine runs an added tool unasked. A project's settings can
 // turn the sandbox on, so that is no reason to leave it out.
 test('Code asks for permission, in a sandbox too', () => {
-  expect(codeTool(readLimits({})).isDestructive).toBe(true)
+  expect(codeTool(readLimits({}), '').isDestructive).toBe(true)
 })
 
 test('the tool’s text names what is here, and nothing about a lookup that failed', async () => {
@@ -207,33 +207,35 @@ test('the tool’s text names what is here, and nothing about a lookup that fail
 
     expect(await findRuntimes($, {})).toBe(line)
   }
-  expect(codeTool(readLimits({}), 'Available here: python.').description).toContain(
+  expect(codeTool(readLimits({}), '', 'Available here: python.').description).toContain(
     'Available here: python.',
   )
 })
 
-test('only commands that code replaces are steered', () => {
-  const cases: [string, ReturnType<typeof steer>][] = [
-    ["python3 -c 'print(1)'", 'use-python'],
-    ['cd app && python3 - <<EOF\nprint(1)\nEOF', 'use-python'],
-    ['gh pr list --json number | python3 -Ic "import json"', 'use-python'],
-    ["node -e 'console.log(1)'", 'use-ts'],
-    ['cat x.json | bun --smol -e "await 1"', 'use-ts'],
-    ['bun test -e2e', undefined],
-    ['node server.js -p 80', undefined],
-    ['for f in *.go; do gofmt -l $f; done', 'could-be-code'],
-    ["cat log | grep ERR | awk '{print $2}' | sort | uniq -c", 'could-be-code'],
-    ['python3 manage.py migrate', undefined],
-    ['uv run python -c "import app"', 'use-python'],
-    ['cd ../other && uv run python -c "import app"', undefined],
-    ['uv run --with rich python -c "import rich"', undefined],
-    ['uv run pytest -c conf.ini', undefined],
-    ['git log --oneline | head -5', undefined],
-    ['go test ./... 2>&1 | tail -20', undefined],
-    ['git commit -m "wait for it; do not merge"', undefined],
+test('only inline code is steered, and a hint needs the command to start with it', () => {
+  // What `deny` finds, and what `hint` does.
+  const cases: [string, ReturnType<typeof steer>, ReturnType<typeof steer>][] = [
+    ["python3 -c 'print(1)'", 'use-python', 'use-python'],
+    ['cd app && python3 - <<EOF\nprint(1)\nEOF', 'use-python', undefined],
+    ['gh pr list --json number | python3 -Ic "import json"', 'use-python', undefined],
+    ["node -e 'console.log(1)'", 'use-ts', 'use-ts'],
+    ['cat x.json | bun --smol -e "await 1"', 'use-ts', undefined],
+    ['bun test -e2e', undefined, undefined],
+    ['node server.js -p 80', undefined, undefined],
+    ['for f in *.go; do gofmt -l $f; done', undefined, undefined],
+    ['python3 manage.py migrate', undefined, undefined],
+    ['uv run python -c "import app"', 'use-python', 'use-python'],
+    ['cd ../other && uv run python -c "import app"', undefined, undefined],
+    ['uv run --with rich python -c "import rich"', undefined, undefined],
+    ['uv run pytest -c conf.ini', undefined, undefined],
   ]
 
-  for (const [command, advice] of cases) expect(steer(command)).toBe(advice)
+  for (const [command, denied, hinted] of cases)
+    expect([command, steer(command), steer(command, true)]).toEqual([
+      command,
+      denied,
+      hinted,
+    ])
 })
 
 test('a process that dies is reported, from a call and from a job', async ($, on) => {
@@ -486,16 +488,20 @@ const PYTHON_INLINE = "python3 -c 'print(1)'"
 const bashCall = { tool: 'Bash', tool_use_id: 'b1', command: PYTHON_INLINE } as const
 
 // `decision`: what a call of Code would meet.
-for (const [steerMode, decision, isRefused, isHinted] of [
-  ['off', 'allow', false, false],
-  ['hint', 'allow', false, true],
-  ['deny', 'allow', true, false],
-  ['deny', 'ask', true, false],
-  ['deny', 'deny', false, false],
+for (const [use, steerMode, decision, isRefused, isHinted] of [
+  ['low', 'auto', 'allow', false, false],
+  ['balanced', 'auto', 'allow', false, true],
+  ['high', 'auto', 'allow', true, false],
+  ['high', 'auto', 'ask', true, false],
+  ['high', 'auto', 'deny', false, false],
+  ['max', 'auto', 'allow', true, false],
+  // The user's own choice wins over the level's.
+  ['balanced', 'deny', 'allow', true, false],
+  ['high', 'off', 'allow', false, false],
 ] as const)
   test(
-    `steer=${steerMode} decides what inline Python in Bash meets when Code meets ${decision}`,
-    { options: { steer: steerMode } },
+    `use=${use} steer=${steerMode} decides what inline Python in Bash meets when Code meets ${decision}`,
+    { options: { use, steer: steerMode } },
     async ($, on) => {
       on('tool.check', () => ({ decision }))
       on('tool.call', () => ({ result: {}, text: 'ran' }))
@@ -504,6 +510,38 @@ for (const [steerMode, decision, isRefused, isHinted] of [
 
       expect(ran.deny !== undefined).toBe(isRefused)
       expect(JSON.stringify(ran.context ?? []).includes('Next time')).toBe(isHinted)
+    },
+  )
+
+for (const [use, added] of [
+  ['low', []],
+  ['balanced', ['codecell:when-to-use']],
+] as const)
+  test(
+    `use=${use} ${added.length ? 'adds to' : 'leaves alone'} the system prompt and the Bash description`,
+    { options: { use } },
+    async ($, on) => {
+      on('prompt.compose', () => ({ sections: [] }))
+      on('tool.describe', (_, e) => ({ description: e.description }))
+
+      const { description } = await $.tool.describe({
+        tool: 'Bash',
+        description: 'Runs a command.',
+        provider: { plugin: 'engine', tier: 'core' },
+      })
+
+      expect(description === 'Runs a command.').toBe(added.length === 0)
+
+      const { sections } = await $.prompt.compose({
+        model: 'm',
+        promptModel: 'm',
+        surfaces: [],
+        tools: ['Code'],
+        outputStyle: null,
+        traits: [],
+      })
+
+      expect(sections.map(({ id }) => id)).toEqual([...added])
     },
   )
 
