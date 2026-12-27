@@ -1,0 +1,17 @@
+flowchart TD
+    A[Model calls Code] --> B{Deny rule or hook for Code?}
+    B -- yes --> X[Refused: code does not run]
+    B -- no --> C{Sandbox lets Bash run unasked?}
+    C -- yes --> R[The code runs]
+    C -- no --> D{Allow rule, auto mode classifier, or your approval in the dialog}
+    D -- no --> X
+    D -- yes --> R
+    R --> E[tool or bash call in the code]
+    E --> F[Made as the agent's own call: $.agent.call]
+    F --> G{Deny rules, allow rules, classifier or dialog}
+    G -- allowed --> H[Tool runs, result goes to the code]
+    G -- refused --> J[ToolError, the code can catch it]
+    R --> K["Plain code: open(), subprocess, fetch. No permission check"]
+    K --> L{Sandbox on?}
+    L -- yes --> M[OS limits writes and most network]
+    L -- no --> N[HOLE: no permission rule sees this code]

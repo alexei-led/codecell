@@ -1,0 +1,20 @@
+sequenceDiagram
+    autonumber
+    participant M as Model
+    participant H as Mod (tool.call, tool.run)
+    participant P as Claude Code permission check
+    participant I as Interpreter process (uv Python or Bun)
+    participant T as Claude Code tools
+    M->>H: Code({ code })
+    H->>P: $.agent.call(Code)
+    P->>H: allowed, tool.run
+    H->>I: exec (JSON line)
+    loop each tool() or bash() in the code
+        I->>H: call
+        H->>T: $.agent.call (same permission check)
+        T-->>H: result, or deny
+        H-->>I: result, or ToolError
+    end
+    I-->>H: done, printed output
+    H-->>M: printed text only
+    Note over I: Variables stay between calls. Sandboxed when the sandbox setting is on.

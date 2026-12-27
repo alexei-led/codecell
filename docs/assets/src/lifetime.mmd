@@ -1,0 +1,16 @@
+stateDiagram-v2
+    [*] --> Fresh: first call of a language
+    Fresh --> HasVariables: code runs
+    HasVariables --> HasVariables: next call, variables stay
+    HasVariables --> HasVariables: Esc or time limit (Python)
+    HasVariables --> Lost: Esc or time limit (TypeScript)
+    HasVariables --> Lost: reset, option change, mod reload, process exit
+    HasVariables --> Lost: Python ignores the interrupt for 5 s
+    Lost --> Fresh: next call starts a new interpreter
+
+    state "Background job: own fresh interpreter" as Job {
+        [*] --> Running: background true, returns at once
+        Running --> Running: Esc does not stop it
+        Running --> Message: ends, stopped or time limit
+        Message --> [*]: output goes to the model
+    }
