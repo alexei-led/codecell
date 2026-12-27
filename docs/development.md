@@ -7,7 +7,7 @@
 | `.claude-plugin/plugin.json` | Manifest and options |
 | `hooks/` | The mod: TypeScript |
 | `kernel/` | The interpreters: Python and Bun |
-| `skills/code-tool/` | The skill for Claude |
+| `skills/code-patterns/` | The skill for Claude |
 | `tests/` | Mod tests (`*.test.ts`) and interpreter tests (`kernels.py`) |
 | `types/` | Types of the mod's stored values |
 | `scripts/` | Usage report, diagrams, screenshots |
@@ -26,7 +26,7 @@ You need `bun`, `uv`, `shellcheck` and `claude`. `make` gets Biome, TypeScript, 
 
 ## Usage records
 
-Each `Code` and `Bash` call adds one line to `~/.claude/plugins/data/code-tool*/usage.jsonl`: outcome, sizes, times, model, and the names of tools that the code called. The record holds no code, command or output. It stays on your machine.
+Each `Code` and `Bash` call adds one line to `~/.claude/plugins/data/code-tool*/usage.jsonl`: outcome, sizes, times, model, and the names of tools that the code called. The record holds no code, command or output. It stays on your machine. At 10 MB the older half is deleted.
 
 ```sh
 uv run scripts/usage.py --days 7 --by model

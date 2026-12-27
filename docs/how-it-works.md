@@ -36,6 +36,17 @@ The mod adds `Code` to the tool list, so its name has no `mcp__` prefix. The mai
 
 After Esc, a time limit or a reset from the pane, the next result tells Claude that variables are lost.
 
+## Cleanup
+
+| What | Where it goes | When it is deleted |
+| --- | --- | --- |
+| Temporary files of the code (`tempfile`, `os.tmpdir()`) and captured output | `code-tool.<pid>.<random>` in the temp folder, one for each interpreter | When the interpreter ends. After a crash of the machine: at the next start |
+| Programs that the code left running | the process group of the interpreter | Stopped when the interpreter ends |
+| Python bytecode of your modules | not written, so no `__pycache__` in the project | |
+| Usage records | `usage.jsonl` in the plugin's data folder | At 10 MB the older half goes |
+
+An interpreter ends with the session, a reset, a changed option or a reload of the mod. `kernel/start.sh` does the cleanup. A file that the code writes to the project stays.
+
 ## Choice of Python
 
 `kernel/python.sh` looks in this order and never creates an environment or downloads Python:

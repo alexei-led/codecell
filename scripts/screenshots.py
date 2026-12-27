@@ -283,6 +283,7 @@ def plain(row):
 
 def crop(rows, start, end=None):
     """From the last row that matches `start` to the next one that matches `end`, or the last text."""
+    rows = [row for row in rows if not MODE_LINE.search(plain(row))]
     lines = [plain(row) for row in rows]
     first = max(i for i, line in enumerate(lines) if re.search(start, line))
     last = len(lines)
@@ -293,16 +294,14 @@ def crop(rows, start, end=None):
     return rows[first:last]
 
 
+# Claude Code's own line under the prompt.
+MODE_LINE = re.compile(r"INSERT|mode on|for agents|for shortcuts")
 # name: (first row, the row to stop before, window title)
 SHOTS = {
     "call": (r"^❯ In one Code call", r"^─{10}", "Claude Code — one Code call"),
-    "running": (r"^❯ In one Code call", r"INSERT|mode on|for agents|for shortcuts", "Claude Code — a call that runs"),
-    "pane": (r"^╭─", r"INSERT|mode on|for agents|for shortcuts", "Claude Code — /code-tool"),
-    "refused": (
-        r"^❯ In one Code call",
-        r"INSERT|mode on|for agents|for shortcuts",
-        "Claude Code — a refused inner call",
-    ),
+    "running": (r"^❯ In one Code call", None, "Claude Code — a call that runs"),
+    "pane": (r"^╭─", None, "Claude Code — /code-tool"),
+    "refused": (r"^❯ In one Code call", None, "Claude Code — a refused inner call"),
 }
 
 

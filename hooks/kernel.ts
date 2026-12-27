@@ -86,10 +86,13 @@ export async function openKernel(
     .filter(Boolean)
   const python = command.length > 0 ? [...command, '-u'] : ['sh', `${folder}/python.sh`]
   const { token } = await $.process.open({
-    argv:
-      language === 'ts'
+    argv: [
+      'sh',
+      `${folder}/start.sh`,
+      ...(language === 'ts'
         ? ['sh', `${folder}/bun.sh`, ...command, `${folder}/bun.ts`]
-        : [...python, `${folder}/python.py`],
+        : [...python, `${folder}/python.py`]),
+    ],
     ...(isJob ? { env: { CODE_TOOL_JOB: '1' } } : {}),
     ...(isSandboxed ? { sandbox: true as const } : {}),
   })

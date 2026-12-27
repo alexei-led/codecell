@@ -1,5 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
-import { statusOf } from '../hooks/live'
+import { activityOf } from '../hooks/live'
 import type { View } from '../types'
 import { fakeKernel, runCell, sleep } from './fake-kernel'
 
@@ -18,7 +18,7 @@ const PANE = {
   },
 } as const
 
-test('the status entry says nothing until there is something to act on', () => {
+test('the activity line shows long calls and jobs, and nothing else', () => {
   const quiet: View = {
     now: 4_000_000,
     isSandboxed: true,
@@ -35,16 +35,15 @@ test('the status entry says nothing until there is something to act on', () => {
     { ...job, startedAt: quiet.now - 3_665_000 },
     { ...job, startedAt: quiet.now },
   ]
-  const cases: [Partial<View>, string | undefined, string | undefined][] = [
-    [{}, undefined, undefined],
-    [cell(2_000), undefined, undefined],
-    [cell(42_000), undefined, 'ts 00:42'],
-    [{}, 'refused: Bash rm', 'refused: Bash rm'],
-    [{ isSandboxed: false, jobs }, undefined, 'no sandbox · 2 jobs 1:01:05'],
+  const cases: [Partial<View>, string | undefined][] = [
+    [{ isSandboxed: false }, undefined],
+    [cell(2_000), undefined],
+    [cell(42_000), 'code: ts 00:42'],
+    [{ ...cell(42_000), jobs }, 'code: ts 00:42 · 2 jobs 1:01:05'],
   ]
 
-  for (const [change, alert, status] of cases)
-    expect(statusOf({ ...quiet, ...change }, alert)).toBe(status)
+  for (const [change, line] of cases)
+    expect(activityOf({ ...quiet, ...change })).toBe(line)
 })
 
 test('a refused inner call shows in the status and in the pane', async ($, on) => {

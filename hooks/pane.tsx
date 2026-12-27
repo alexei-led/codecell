@@ -140,8 +140,7 @@ export async function drawPane(
 
       {heading('setup')}
       <Text>
-        {isSandboxed ? 'sandbox on' : <Text color="warning">no sandbox</Text>} · steering{' '}
-        {String(options.steer)}
+        {isSandboxed ? 'sandbox on' : 'sandbox off'} · steering {String(options.steer)}
       </Text>
       <Text>
         limits {limits.timeout} s, asked {limits.maxTimeout} s, background{' '}

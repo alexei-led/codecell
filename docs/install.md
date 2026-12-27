@@ -85,7 +85,7 @@ A hint appears on the first and then on each fifth such command. Subagents get n
 | A long background job stops after an hour | Raise `backgroundTimeout` |
 | The model asks for more than 600 s and gets less | Raise `maxTimeout` |
 | Bash refuses an inline script that you want | Set `steer` to `hint` or `off` |
-| Claude still uses Bash loops | Add the [`AGENTS.md` block](agents.md) |
+| Claude still uses Bash loops | Add the [`AGENTS.md` block](for-agents.md) |
 | The wrong Python runs, or a package is missing | [Make libraries available](guide.md#make-a-library-available) |
 
 ## Troubleshooting
@@ -96,6 +96,5 @@ A hint appears on the first and then on each fifth such command. Subagents get n
 | `ts did not start: bun: command not found` | Install Bun, or set the `bun` option to its absolute path. |
 | Prompts or `refused` for each call | Without a sandbox, `Code` needs an allow rule, your approval or the auto mode classifier. See [Permissions](permissions.md). |
 | Variables are gone | Esc in TypeScript, a reset, a changed option, a reload or a process exit. See [lifetime](how-it-works.md#lifetime-of-variables). |
-| `no sandbox` under the prompt | The `sandbox` setting is off. This is a status, not an error. |
 | The interpreter does not start with the sandbox on | The sandbox is not available on this machine. Fix the sandbox, or turn the setting off. |
 | Writes or network fail in code | The sandbox limits the interpreter. Use `bash()` for that step. |

@@ -6,6 +6,8 @@ import { kernels, keyOf, LANGUAGES } from './pool'
 import type { Usage } from './usage'
 
 const SHOW_AFTER_MS = 3000
+// Drawn again each second, so a line that outlives its call goes soon.
+const ACTIVITY_MS = 3000
 const KEPT_CALLS = 300
 const RECENT = 6
 
@@ -49,7 +51,8 @@ let recent: Call[] = []
 let isSandboxed = true
 let running: Running | undefined
 let alert: string | undefined
-let shownStatus: string | undefined
+let shownAlert: string | undefined
+let shownActivity: string | undefined
 let timer: Timer | undefined
 
 export const short = (language: Language) => (language === 'ts' ? 'ts' : 'py')
@@ -66,22 +69,20 @@ export const clock = (ms: number) => {
 export const isLong = ({ now, cell }: View) =>
   cell !== undefined && now - cell.startedAt >= SHOW_AFTER_MS
 
-/** Nothing while all is normal: only what the user may want to act on. */
-export function statusOf(shown: View, alert?: string): string | undefined {
-  const { now, cell, jobs, isSandboxed } = shown
+/** A long call and the background jobs. Nothing for a short call. */
+export function activityOf(shown: View): string | undefined {
+  const { now, cell, jobs } = shown
   const [oldest] = jobs
   const parts = [
-    !isSandboxed && 'no sandbox',
     cell && isLong(shown) && `${short(cell.language)} ${clock(now - cell.startedAt)}`,
     oldest &&
       `${jobs.length} job${jobs.length > 1 ? 's' : ''} ${clock(now - oldest.startedAt)}`,
-    alert,
   ].filter(Boolean)
 
-  return parts.length > 0 ? parts.join(' · ') : undefined
+  return parts.length > 0 ? `code: ${parts.join(' · ')}` : undefined
 }
 
-/** Redraws the status entry, the running row and the pane. */
+/** Redraws the lines by the prompt, the running row and the pane. */
 export async function publish($: EngineInterface) {
   const now = Date.now()
   const shown: View = {
@@ -103,10 +104,14 @@ export async function publish($: EngineInterface) {
     session,
     recent,
   }
-  const status = statusOf(shown, alert)
+  const activity = activityOf(shown)
 
-  if (status !== shownStatus) $.ui.status(status)
-  shownStatus = status
+  // Claude Code draws a pinned status with a warning sign: for problems only.
+  if (alert !== shownAlert) $.ui.status(alert)
+  shownAlert = alert
+  if (activity ?? shownActivity)
+    $.ui.toast(activity, { place: 'bar', key: 'activity', timeoutMs: ACTIVITY_MS })
+  shownActivity = activity
   await update($, view, () => shown).catch(() => {})
 
   const isActive = shown.cell !== undefined || shown.jobs.length > 0

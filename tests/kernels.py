@@ -7,6 +7,7 @@ One table of behaviours, a column per language. A scenario is a list of cells ru
 """
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -20,8 +21,11 @@ import pytest
 
 KERNELS = Path(__file__).resolve().parent.parent / "kernel"
 ARGV = {
-    "py": [sys.executable, "-u", str(KERNELS / "python.py")],
-    "ts": ["sh", str(KERNELS / "bun.sh"), "bun", "--no-install", str(KERNELS / "bun.ts")],
+    "py": ["sh", str(KERNELS / "start.sh"), sys.executable, "-u", str(KERNELS / "python.py")],
+    "ts": [
+        *("sh", str(KERNELS / "start.sh"), "sh", str(KERNELS / "bun.sh")),
+        *("bun", "--no-install", str(KERNELS / "bun.ts")),
+    ],
 }
 HANG = 20  # seconds after which a silent kernel is killed, so a bug fails instead of hanging
 
@@ -65,8 +69,8 @@ class Cell:
 
 
 class Kernel:
-    def __init__(self, language, cwd, job=False):
-        env = ["env", "CODE_TOOL_JOB=1"] if job else []
+    def __init__(self, language, cwd, job=False, temp=None):
+        env = ["env", *(["CODE_TOOL_JOB=1"] if job else []), *([f"TMPDIR={temp}"] if temp else [])]
         self.process = subprocess.Popen(
             [*env, *ARGV[language]], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, cwd=cwd
         )
@@ -177,6 +181,11 @@ SCENARIOS = {
                 lacks=("bun-worker",),
             )
         ],
+    },
+    # The mod tells the model so, to run only the rest again.
+    "what ran before an error stays": {
+        "py": [Cell("a = 1\nb = 1 / 0", ok=False), Cell("a", "1\n")],
+        "ts": [Cell("const a = 1\nnull.x", ok=False), Cell("a", "1\n")],
     },
     "a syntax error is reported": {
         "py": [Cell("y =", ok=False, has=("SyntaxError",), lacks=("python.py",))],
@@ -316,8 +325,56 @@ def test_job_output_can_be_read_while_it_runs_and_the_kernel_ends_with_the_mod(p
 
     kernel.check(Cell(code, "half\nwhole\n", reply=look))
     assert seen == ["half\n"]
-    assert not progress.exists()
     assert kernel.close() == 0
+    assert not progress.parent.exists()
+
+
+SPAWN = {
+    "py": "import subprocess; print(subprocess.Popen(['sleep', '60']).pid)",
+    "ts": "console.log(Bun.spawn(['sleep', '60']).pid)",
+}
+TEMP_FILE = {
+    "py": "import tempfile; print(tempfile.mkdtemp())",
+    "ts": "import fs from 'node:fs'; import os from 'node:os'; console.log(fs.mkdtempSync(os.tmpdir() + '/x'))",
+}
+
+
+def is_alive(pid):
+    return subprocess.run(["ps", "-p", pid], stdout=subprocess.DEVNULL).returncode == 0
+
+
+@pytest.mark.parametrize("language", ["py", "ts"])
+@pytest.mark.parametrize("end", ["closed", "terminated", "killed"])
+def test_an_interpreter_leaves_no_files_and_no_programs(project, tmp_path, language, end):
+    before = sorted(project.rglob("*"))
+    kernel = Kernel(language, project, job=True, temp=tmp_path)
+    kernel.check(Cell("import local; local.NAME" if language == "py" else "import a from './local.ts'; a"))
+    made = Path(kernel.run(Cell(TEMP_FILE[language]))["output"].strip())
+    program = kernel.run(Cell(SPAWN[language]))["output"].strip()
+    assert made.is_relative_to(tmp_path)
+    assert is_alive(program)
+
+    if end == "killed":  # the interpreter alone, as when the system runs out of memory
+        subprocess.run(["pkill", "-KILL", "-P", str(kernel.process.pid)], check=True)
+    elif end == "terminated":
+        kernel.process.terminate()
+    else:
+        kernel.process.stdin.close()
+    kernel.process.wait(5)
+
+    assert list(tmp_path.iterdir()) == []
+    assert not is_alive(program)
+    assert sorted(project.rglob("*")) == before
+
+
+def test_a_start_removes_what_a_crash_left_and_nothing_else(project, tmp_path):
+    dead = subprocess.Popen(["true"])
+    dead.wait()
+    left, used, foreign = (tmp_path / f"code-tool.{name}.x" for name in (dead.pid, os.getpid(), "notes"))
+    for folder in (left, used, foreign):
+        folder.mkdir()
+    Kernel("py", project, temp=tmp_path).close()
+    assert sorted(tmp_path.iterdir()) == sorted([used, foreign])
 
 
 @pytest.mark.parametrize("has_uv", [True, False], ids=["uv", "no uv"])

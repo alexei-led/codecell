@@ -47,14 +47,9 @@ def _send(message):
 
 # ---- output capture ----
 
-# Only a job's file keeps its name while the cell runs.
 _is_job = os.environ.pop("CODE_TOOL_JOB", None) is not None
-# Open for the life of the process, so no `with`.
-_capture = (
-    tempfile.NamedTemporaryFile(buffering=0, prefix="code-tool-", delete=False)  # noqa: SIM115
-    if _is_job
-    else tempfile.TemporaryFile(buffering=0)  # noqa: SIM115
-)
+# Open for the life of the process, so no `with`. start.sh deletes the folder it is in.
+_capture = tempfile.NamedTemporaryFile(buffering=0, prefix="output-", delete=False)  # noqa: SIM115
 
 
 def _redirect_standard_streams():
@@ -189,8 +184,6 @@ def _run(cell):
 
 def _finish(cell, ok):
     output, size = _take_output()
-    if _is_job:
-        Path(_capture.name).unlink()
     _send({"type": "done", "id": cell.id, "output": output, "ok": ok, "size": size, "stopped": cell.stopped_by})
 
 
@@ -243,6 +236,7 @@ def main():
     _redirect_standard_streams()
     signal.signal(signal.SIGINT, _on_interrupt)
     sys.path[0] = ""  # import the project's modules, not the kernel's folder
+    sys.dont_write_bytecode = True  # no __pycache__ in the project
     threading.Thread(target=_read_requests, daemon=True).start()
     _send({"type": "ready", "output": _capture.name if _is_job else None})
     while True:

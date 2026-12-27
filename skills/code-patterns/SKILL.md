@@ -1,5 +1,5 @@
 ---
-name: code-tool
+name: code-patterns
 description: Patterns, traps and a standard-library cheat sheet for the Code tool (persistent Python and TypeScript that can call Claude Code tools). Use before multi-step data work in Code, such as joining or aggregating many files or command outputs, many tool calls in one script, or a background job, and when a Code call behaved unexpectedly. Not for a single shell command, one file read or one edit.
 ---
 
@@ -56,7 +56,9 @@ Background job (`background: true`): put everything the job needs in its code, b
 | `tool("Read", ...)` returns text with line numbers | Use `.data["file"]["content"]`, or `open()` |
 | Esc or the time limit: Python keeps variables, TypeScript loses them | Keep expensive TypeScript steps short, or use Python |
 | Output over 30,000 bytes: the middle is cut | Print less |
-| `ModuleNotFoundError` / `Cannot find package` | The mod installs nothing. Use the standard library, or ask the user |
+| `ModuleNotFoundError` / `Cannot find package` | The mod installs nothing. Use the standard library, or ask the user. Do not install a package for one script |
+| A temporary file in the project | Write it to `tempfile.gettempdir()` or `os.tmpdir()`: deleted with the interpreter. Another interpreter has another folder |
+| Code failed in the middle | What ran before the error stays. Fix it and run only the rest |
 | Imports of loose modules resolve from the session's working folder | Run from the project root, or use the installed package |
 | `csv` needs `newline=""`; `tomllib` needs a binary file | See the table below |
 

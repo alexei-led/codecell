@@ -63,5 +63,5 @@ claude --plugin-dir <path-to>/code-tool
 | [How it works](docs/how-it-works.md) | Architecture and lifetime of variables |
 | [Permissions](docs/permissions.md) | Sandbox, rules, auto mode |
 | [Code Mode comparison](docs/code-mode.md) | Table, our measurement, published evidence |
-| [For agents](docs/agents.md) | Blocks for `AGENTS.md` and the system prompt. The mod also ships a [skill](skills/code-tool/SKILL.md) |
+| [For agents](docs/for-agents.md) | Blocks for `AGENTS.md` and the system prompt. The mod also ships a [skill](skills/code-patterns/SKILL.md) |
 | [Development](docs/development.md) | Layout, `make` targets, usage records, images |

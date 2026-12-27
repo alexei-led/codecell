@@ -50,7 +50,7 @@ Set `background: true`. The call returns at once. A message brings the output wh
 
 - A job has a new interpreter. It has no variables from your session.
 - Esc does not stop it. The time limit, `/code-tool` and `stop()` do.
-- It ends with the session or a reload of the mod.
+- It ends with the session or a reload of the mod, and so do the programs that it started.
 - Only the main conversation can start one.
 
 ## What you see
@@ -59,11 +59,13 @@ Under each result, one dim line: `py · 0.8 s · 2 calls · 38k chars stayed in 
 
 A call that runs more than 3 seconds shows its time and its latest tool call:
 
-<img alt="A running Code call shows 00:06, 2 calls, Bash wc. The status line under the prompt shows the call and one background job." src="assets/screen-running.png" width="840">
+<img alt="A running Code call shows 00:06, 2 calls, Bash wc. A line by the prompt shows the call and one background job." src="assets/screen-running.png" width="840">
 
-<!-- Screenshot: a Python Code call that runs bash('wc -l ...') and time.sleep(4) for each file in logs/. Under the code: "running 00:06, 2 calls, Bash wc". The status line under the prompt reads "code-tool: py 00:06, 1 job 00:14". -->
+<!-- Screenshot: a Python Code call that runs bash('wc -l ...') and time.sleep(4) for each file in logs/. Under the code: "running 00:06, 2 calls, Bash wc". The line by the prompt reads "code: py 00:06, 1 job 00:14". -->
 
-The status line stays empty while all is normal. It shows a long call, background jobs, a refusal or failure (until your next prompt) and `no sandbox`:
+While a long call or a background job runs, a line by the prompt shows it: `code: py 00:42 · 1 job 02:10`. When all is normal and nothing runs, there is no line.
+
+A line with ⚠ means a problem: a call was refused, crashed or reached its time limit. It goes with your next prompt:
 
 <img alt="A refused bash('rm build/old.log') raises ToolError. The dim line and the status line both say refused: Bash rm." src="assets/screen-refused.png" width="840">
 
@@ -86,7 +88,7 @@ If the pane has no focus, press `ctrl+x tab` for the keys.
 
 ## Libraries
 
-Use the standard library first. The [skill](../skills/code-tool/SKILL.md) holds a tested list of one-line idioms.
+Use the standard library first. The [skill](../skills/code-patterns/SKILL.md) holds a tested list of one-line idioms.
 
 | Library | Language | Add it when |
 | --- | --- | --- |
@@ -126,4 +128,4 @@ from tools.db import q
 import { q } from "./lib/db"
 ```
 
-Claude does not know your helpers. [Name them in `AGENTS.md`](agents.md#name-your-project-helpers).
+Claude does not know your helpers. [Name them in `AGENTS.md`](for-agents.md#name-your-project-helpers).

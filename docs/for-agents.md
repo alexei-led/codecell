@@ -1,6 +1,6 @@
 # For agents
 
-The mod already steers Claude. With `steer` set to `deny` or `hint`, it adds a short instruction to the system prompt and a note to the Bash description, and the `Code` description explains the tool. The mod also ships the [`code-tool` skill](../skills/code-tool/SKILL.md), which Claude loads when a step needs it.
+The mod already steers Claude. With `steer` set to `deny` or `hint`, it adds a short instruction to the system prompt and a note to the Bash description, and the `Code` description explains the tool. The mod also ships the [`code-patterns` skill](../skills/code-patterns/SKILL.md), which Claude loads when a step needs it.
 
 Add a block below only if:
 

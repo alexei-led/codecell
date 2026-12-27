@@ -11,7 +11,6 @@ import {
   ftruncateSync,
   openSync,
   readSync,
-  unlinkSync,
   writeSync,
 } from 'node:fs'
 import { createInterface } from 'node:readline'
@@ -22,8 +21,6 @@ const outputPath = process.env.CODE_TOOL_OUTPUT!
 const isJob = Boolean(process.env.CODE_TOOL_JOB)
 const captured = openSync(outputPath, 'r+')
 
-// Only a job's file keeps its name while the cell runs.
-if (!isJob) unlinkSync(outputPath)
 delete process.env.CODE_TOOL_OUTPUT
 delete process.env.CODE_TOOL_JOB
 
@@ -57,7 +54,6 @@ function finish(ok: boolean, note = '', stopped?: Stopped) {
       : `${read(0, half)}\n... [${size - 2 * half} bytes cut; print less] ...\n${read(size - half, half)}`
 
   ftruncateSync(captured, 0)
-  if (isJob) unlinkSync(outputPath)
   send({ type: 'done', id: cell.id, output: text + note, ok, size, stopped })
   cell = undefined
   waiting.clear()
