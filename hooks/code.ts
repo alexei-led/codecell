@@ -153,16 +153,12 @@ export async function runCode(
   run.usage.isSandboxed = sandbox !== undefined
 
   if (background) {
-    if (agentId)
-      return {
-        deny: 'Background runs are for the main conversation only. Run this in the foreground.',
-      }
-
     let job: Job
 
     try {
       job = await startJob($, options, {
         callId: run.id,
+        agentId,
         title: titleOf(e.title, code),
         language,
         code,

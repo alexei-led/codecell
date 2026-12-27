@@ -1,12 +1,20 @@
 # Changelog
 
-## 0.5.3 (2026-12-27)
+## Unreleased
 
-- New option `use`: how much Claude is told to use `Code`, with the levels `low`, `balanced`, `high` and `max`. The default is `balanced`: `Code` for loops, parsing, counts, joins, many similar calls, several edits with their check, and long output; Bash for plain commands, Read for files, Edit for a single change. For the text of 0.5.2, set `use` to `high`.
+- New option `use`: how much Claude is told to use `Code`, with the levels `low`, `balanced`, `high` and `max`. The default is `balanced`: `Code` for loops, parsing, counts, joins, many similar calls, several edits with their check, and long output; Bash for plain commands, Read for files, Edit for a single change. For the text of 0.5.3, set `use` to `high`.
 - `steer` has a new default, `auto`, which follows `use`. By default Bash no longer refuses inline Python and JavaScript; it hints when a command starts with it. `deny` works as before for inline code. `off` no longer removes the text about `Code` from the system prompt: set `use` to `low` for that.
 - Bash loops and long pipelines get no hint any more.
 - The tool's text asks for each shell command to go through `bash()`, not only git and gh, and for file changes with Edit or Write, also from code.
 - A card draws the diff of what its code changed with Edit and Write, names the files, and says when commands asked to run outside the sandbox.
+
+## 0.5.3 (2026-12-27)
+
+- Subagents can start background jobs. The output goes to the subagent that started the job, and wakes it if it had finished.
+- A subagent that a message resumes learns that its variables are gone.
+- Teammates in an agent team no longer see `Code`. Claude Code lets no mod run tools under a teammate, so each call was refused. They use Bash.
+- Usage records mark the background jobs of subagents.
+- The docs say where Code Mode does not run and codecell does: through gateways and proxies, and with non-Anthropic models. Tested with Qwen 3.5 through a local gateway. The guide has a section on subagents.
 
 ## 0.5.2 (2026-12-27)
 

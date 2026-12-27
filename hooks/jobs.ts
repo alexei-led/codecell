@@ -8,6 +8,8 @@ export type Job = {
   callId: string
   title: string
   kernel: Kernel
+  /** The subagent that started it. */
+  agentId?: string
   language: Language
   code: string
   startedAt: number

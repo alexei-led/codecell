@@ -1,4 +1,4 @@
-import type { ChildPiece, On } from 'claude-code'
+import type { AgentInfo, ChildPiece, On } from 'claude-code'
 import { type Engine, mock } from 'claude-code/testing'
 
 const TOOL = 'Code'
@@ -12,6 +12,26 @@ export const sleep = (ms: number) => new Promise<void>(done => setTimeout(done, 
 export async function until(isSo: () => boolean) {
   for (let tries = 0; !isSo() && tries < 200; tries++) await sleep(5)
 }
+
+/** An agent as `$.agent.list()` gives it, whole, so that a field of another name shows. */
+export const agent = (
+  id: string,
+  taskStatus: AgentInfo['taskStatus'],
+  kind: AgentInfo['kind'] = 'local_agent',
+): AgentInfo => ({
+  id,
+  kind,
+  taskStatus,
+  status: taskStatus === 'paused' ? 'waiting' : taskStatus,
+  type: 'general-purpose',
+  description: 'work',
+  label: 'work',
+  startTime: 0,
+  cwd: '/project',
+  tokenCount: 0,
+  tokenSamples: [],
+  hasRow: false,
+})
 
 /** A kernel that makes one tool call and prints the reply it gets. */
 export function fakeKernel(on: On, tool: string, input: Record<string, unknown>) {

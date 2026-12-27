@@ -2,16 +2,16 @@
 
 [Code Mode](https://code.claude.com/docs/en/code-mode) is a built-in, experimental Claude Code feature: Claude writes JavaScript that calls the tools. Checked on December 27, 2026 with Claude Code 2.1.358.
 
-**We did not run Code Mode.** Its cells come from its documentation and the changelog. The codecell cells come from its source.
+**We did not run code in Code Mode.** We only saw it refuse a gateway. Its cells come from its documentation and the changelog. The codecell cells come from its source.
 
 ## Which one
 
-| Use Code Mode when                                                | Use codecell when                                                                                                                                                  |
-| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| It starts for you and JavaScript is enough                        | You want Python, or your project's packages                                                                                                                        |
-| You want no install and support from Anthropic                    | You want the sandbox around the script itself                                                                                                                      |
-| Auto mode speed matters: one review for each script               | You want a check for each tool call in auto mode                                                                                                                   |
-| You need Windows, long background work (2 h) or code in subagents | Code Mode is not available to you (gateway, API key helper, older model). codecell on such setups is not tested, except one non-Claude model through a local proxy |
+| Use Code Mode when                                  | Use codecell when                                                                                                                         |
+| --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| It starts for you and JavaScript is enough          | You want Python, or your project's packages                                                                                               |
+| You want no install and support from Anthropic      | You want the sandbox around the script itself                                                                                             |
+| Auto mode speed matters: one review for each script | You want a check for each tool call in auto mode                                                                                          |
+| You need Windows or long background work (2 h)      | You connect through a gateway or proxy, or use a non-Anthropic or older model. [Code Mode does not run there](#gateways-and-other-models) |
 
 ## Comparison
 
@@ -23,16 +23,35 @@
 | Project packages    | Not documented                                                                                | uv environment, `node_modules`. Installs nothing                                                                        |
 | State between calls | Yes                                                                                           | Yes, one interpreter per language                                                                                       |
 | Foreground limit    | 10 minutes                                                                                    | 120 s by default, 600 s at most, both configurable. Waits for tool calls do not count                                   |
-| Background          | Up to 2 hours, auto or `bypassPermissions` mode                                               | 3600 s by default, any mode, main conversation only                                                                     |
+| Background          | Up to 2 hours, auto or `bypassPermissions` mode                                               | 3600 s by default, any mode, subagents too                                                                              |
 | Esc                 | Stops the code. Changes from finished calls stay                                              | Stops the code. Python keeps variables. TypeScript loses them                                                           |
 | Sandbox             | Shell commands of the code only. The JavaScript runs outside                                  | The interpreter too, when `sandbox` is on. When off, plain code is not checked                                          |
 | Tool call rules     | `deny` and `ask` rules and hooks apply under the tool's name                                  | The same for `bash()` and `tool()`. Not for `open()` or `subprocess`                                                    |
 | Auto mode           | Reviews each piece of code, not each tool call. Does not see run-time values                  | Checks the script and each tool call too, also in a sandbox. [Date risk](permissions.md#auto-mode-and-february-16-2027) |
-| Models              | Opus 5.5, Sonnet 5.5, Haiku 5.5, Fable 5.2 or later                                           | No model check                                                                                                          |
-| Providers           | Claude subscription, Console, Bedrock, Vertex, Foundry. Not through a gateway                 | Tested with one non-Claude model through a local proxy                                                                  |
+| Models              | Opus 5.5, Sonnet 5.5, Haiku 5.5, Fable 5.2 or later                                           | No model check. [Tested with a non-Anthropic one](#gateways-and-other-models)                                           |
+| Providers           | Claude subscription, Console, Bedrock, Vertex, Foundry. **Not through a gateway**             | The same, **and through a gateway or proxy**                                                                            |
 | Surfaces            | Interactive terminal session                                                                  | Ran in the terminal and `claude -p`                                                                                     |
-| Subagents           | Yes, add `REPL` to the `tools` list                                                           | Foreground only                                                                                                         |
+| Subagents           | Yes, add `REPL` to the `tools` list. Agent-team teammates too                                 | Yes, add `Code` to the `tools` list. Not in agent-team teammates. [Details](guide.md#subagents)                         |
 | What you see        | Tool calls and diffs. Code under `Ctrl+O`                                                     | A card with title, output and facts. Code after a click                                                                 |
+
+## Gateways and other models
+
+Code Mode runs in neither setup:
+
+- **Gateway:** its documentation says "You can't use Code Mode through a gateway". We started Claude Code 2.1.358 with Code Mode on and `ANTHROPIC_BASE_URL` set. It said: "Code Mode (experimental) isn't available: it isn't offered yet through a gateway or proxy".
+- **Models:** it lists only Opus 5.5, Sonnet 5.5, Haiku 5.5, Fable 5.2 or later.
+
+codecell is a mod. It adds an ordinary tool and does not look at the provider or the model. So `Code` is there with a gateway that Claude Code can use, and with a model behind it that can call tools.
+
+We tested Qwen 3.5 9B through a local Ollama gateway (`ANTHROPIC_BASE_URL`) on December 27, 2026:
+
+| What                                                 | Result                                                                                                                                        |
+| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Code` with `bash()`, and variables in the next call | works                                                                                                                                         |
+| `Code` in a subagent                                 | works                                                                                                                                         |
+| Auto mode                                            | does not work. Claude Code's own safety check did not run in that session, so it refused `Bash` and `Code` alike. Use another permission mode |
+
+Other gateways and models can differ. Anthropic [does not support](https://code.claude.com/docs/en/gateways) non-Claude models through a gateway. This is about Claude Code itself, not only the mod.
 
 Sources: [Code Mode](https://code.claude.com/docs/en/code-mode), [changelog](https://code.claude.com/docs/en/changelog), [mods overview](https://code.claude.com/docs/en/plugins/mods/overview#where-mods-run).
 
