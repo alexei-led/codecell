@@ -58,6 +58,7 @@ Background job (`background: true`): put everything the job needs in its code, b
 | Output over 30,000 bytes: the middle is cut | Print less |
 | `ModuleNotFoundError` / `Cannot find package` | The mod installs nothing. Use the standard library, or ask the user. Do not install a package for one script |
 | A temporary file in the project | Write it to `tempfile.gettempdir()` or `os.tmpdir()`: deleted with the interpreter. Another interpreter has another folder |
+| macOS: `multiprocessing.Pool` with a function from the code never ends | Use `ThreadPoolExecutor`, or put the function in a module |
 | Code failed in the middle | What ran before the error stays. Fix it and run only the rest |
 | Imports of loose modules resolve from the session's working folder | Run from the project root, or use the installed package |
 | `csv` needs `newline=""`; `tomllib` needs a binary file | See the table below |

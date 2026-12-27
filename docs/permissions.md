@@ -12,11 +12,11 @@
 
 ## The three paths
 
-| Path                                     | Checked by                                                                                     |
-| ---------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| The `Code` call                          | Deny rules and hooks for `Code`, then an allow rule, your approval or the auto mode classifier |
-| `bash()` and `tool()` in the code        | The same checks as when Claude calls the tool: deny and allow rules, hooks, dialog, classifier |
-| `open()`, `subprocess`, `fetch`, `Bun.$` | Nothing, except the sandbox                                                                    |
+| Path | Checked by |
+| --- | --- |
+| The `Code` call | Deny rules and hooks for `Code`, then an allow rule, your approval or the auto mode classifier |
+| `bash()` and `tool()` in the code | The same checks as when Claude calls the tool: deny and allow rules, hooks, dialog, classifier |
+| `open()`, `subprocess`, `fetch`, `Bun.$` | Nothing, except the sandbox |
 
 The mod makes each inner call with `$.agent.call`, as the agent's own call. It rejects arguments that would speak for you (`consent` and similar).
 
