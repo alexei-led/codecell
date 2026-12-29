@@ -55,7 +55,7 @@ results.map((r) => [r.command, r.ok, r.code]);
 - Run reads and checks in parallel. Run edits, `git` and deploys one at a time.
 - Nothing is all-or-nothing: what ran stays. Check all that can fail first, then change.
 - Retry only a command that is safe to run twice, such as a read. Never retry a push, a deploy or a refused call.
-- For other tools use `ThreadPoolExecutor`, or `Promise.allSettled`. When a call in a TypeScript cell fails, the cell waits up to 10 minutes for its other calls, so that one failure in `Promise.all` does not cancel the rest. A cell without a failure cancels what it did not await.
+- For other tools use `ThreadPoolExecutor`, or `Promise.allSettled`. When a call in a TypeScript cell fails, the cell waits up to 10 minutes for its other calls, so that one failure in `Promise.all` does not cancel the rest. A chain that does something slow between two calls, such as a sleep, can still end there: use `Promise.allSettled` to wait for all of it. A cell without a failure cancels what it did not await.
 
 ### Failed commands
 

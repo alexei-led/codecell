@@ -31,7 +31,8 @@ test("a call from Python is the agent's own, and a refusal holds", async ($, on)
     return { result: {} }
   })
 
-  expect((await runCell($, { agentId: 'a1' })).result).toBe('Bash(forbidden)')
+  // The fake kernel prints no tool name before it, so the note about it follows.
+  expect((await runCell($, { agentId: 'a1' })).result).toMatch(/^Bash\(forbidden\)/)
   // As that subagent, so its rules hold.
   expect(asked).toMatchObject([
     { tool: 'Bash', input: { command: 'forbidden' }, agentId: 'a1' },
@@ -260,18 +261,19 @@ test('the record names the error from a fixed list', () => {
 
 // Promise.all keeps only the first error, so the code may never have seen this one.
 test('a refusal that the output does not show is told to the model', () => {
+  const why = 'Bash: Permission for this action was denied by the classifier'
   const tally = {
     ...emptyTally(),
     refusals: [
-      { what: 'Bash rm', why: 'Permission to use Bash with rm' },
-      { what: 'Bash rm', why: 'Permission to use Bash with rm' },
+      { what: 'Bash rm', why },
+      { what: 'Bash git', why },
     ],
   }
 
-  expect(refusedNote(tally, 'ToolError: Bash: Exit code 1')).toBe(
-    '\n(Refused in this code: Bash rm.)',
-  )
-  expect(refusedNote(tally, 'x: Permission to use Bash with rm')).toBe('')
+  expect(refusedNote(tally, 'ToolError: Bash: Exit code 1')).toMatch(/Bash rm, Bash git/)
+  // One line stands for one of the two, and does not say for which.
+  expect(refusedNote(tally, `ToolError: ${why}`)).toMatch(/Bash rm, Bash git/)
+  expect(refusedNote(tally, `${why}\n${why}`)).toBe('')
 })
 
 // Said at the first long output and then at every fifth, as each hint costs context.

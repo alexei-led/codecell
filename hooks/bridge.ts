@@ -39,7 +39,7 @@ export type Tally = {
   /** Calls that failed or were refused, and returned characters by tool. */
   failed: number
   charsBy: Record<string, number>
-  /** What was refused, and the start of the reason. */
+  /** What was refused, and the start of the error as both kernels print it. */
   refusals: { what: string; why: string }[]
   last?: string
   refused?: string
@@ -78,7 +78,11 @@ export const cutNote = ({ cut }: Tally) =>
  * all but the first error, or the line was in the part of the output that was cut.
  */
 export function refusedNote({ refusals }: Tally, output: string) {
-  const silent = refusals.filter(({ why }) => !output.includes(why))
+  // Refusals can share a reason: then the output must hold it once for each.
+  const silent = refusals.filter(
+    ({ why }) =>
+      output.split(why).length - 1 < refusals.filter(other => other.why === why).length,
+  )
   const names = [...new Set(silent.map(({ what }) => what))]
 
   return names.length > 0 ? `\n(Refused in this code: ${names.join(', ')}.)` : ''
@@ -148,7 +152,10 @@ export async function runTool(
     tally.failed++
     if (!signal.aborted) {
       tally.refused = brief(tool, input)
-      tally.refusals.push({ what: tally.refused, why: ran.deny.slice(0, 80) })
+      tally.refusals.push({
+        what: tally.refused,
+        why: `${tool}: ${ran.deny.slice(0, 80)}`,
+      })
     }
     return { error: await explain($, ran.deny) }
   }

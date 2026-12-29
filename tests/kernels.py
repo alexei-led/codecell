@@ -695,6 +695,34 @@ def test_typescript_waits_for_a_long_output_and_the_rest_of_its_batch(project, t
     kernel.close()
 
 
+def test_typescript_waits_when_a_long_output_cannot_be_read(project):
+    kernel = Kernel("ts", project)
+    code = "await Promise.all([bash('big'), batch(['a', 'b'], { workers: 1 })])"
+    seen = []
+
+    def reply(call):
+        command = call["input"]["command"]
+        seen.append(command)
+        return {"text": "", "saved": "/no/such/file"} if command == "big" else {"text": ""}
+
+    kernel.check(Cell(code, ok=False, has=("ToolError: Bash: cannot read the saved output",), reply=reply))
+    assert seen == ["big", "a", "b"]
+    kernel.close()
+
+
+def test_a_batch_left_behind_prints_nothing_in_the_next_cell(project):
+    kernel = Kernel("ts", project)
+    code = "batch(['slow', 'q'], { workers: 1 }); await Bun.sleep(20); null.x"
+    kernel.send({"type": "exec", "id": 1, "code": code, "timeout": 10})
+    call = json.loads(kernel.process.stdout.readline())
+    assert json.loads(kernel.process.stdout.readline())["type"] == "done"
+    # What the mod answers to a call that it cancels at the cell's end.
+    kernel.send({"type": "result", "id": call["id"], "error": "aborted"})
+    kernel.cells = 1
+    kernel.check(Cell("await Bun.sleep(50); 'second'", "second\n"))
+    kernel.close()
+
+
 def test_typescript_does_not_wait_after_an_error_of_the_code_itself(project):
     kernel = Kernel("ts", project)
     code = "bash('serve'); await Bun.sleep(50); null.x"

@@ -17,6 +17,8 @@ const DRAIN_MS = 600_000
 // How long it then waits for the next call of a chain, which can read a file first.
 const QUIET_MS = 50
 let isRunning = false
+// Counts the cells, so that a batch that one left behind knows it is over.
+let cell = 0
 
 type Reply = {
   text?: string
@@ -65,7 +67,14 @@ async function tool(name: string, input: Record<string, unknown> = {}) {
       thrown++
       throw new ToolError(`${name}: ${reply.error}`)
     }
-    const text = reply.saved ? await Bun.file(reply.saved).text() : (reply.text ?? '')
+    const text = reply.saved
+      ? await Bun.file(reply.saved)
+          .text()
+          .catch(error => {
+            thrown++
+            throw new ToolError(`${name}: cannot read the saved output: ${error}`)
+          })
+      : (reply.text ?? '')
 
     // It came cut, as the text did.
     if (reply.saved && reply.data?.stdout !== undefined) reply.data.stdout = text
@@ -149,11 +158,13 @@ async function batch(
   const list = typeof commands === 'string' ? [commands] : [...commands]
   const results: Result[] = []
   const refused = new Set<Result>()
+  const own = cell
+  const isOver = () => !isRunning || cell !== own
   let next = 0
   let isFailed = false
 
   async function work() {
-    while (next < list.length) {
+    while (next < list.length && !isOver()) {
       const at = next++
       const command = list[at]!
       let result: Result
@@ -182,7 +193,8 @@ async function batch(
     const count = Math.max(1, Math.min(list.length, Math.floor(Number(workers)) || 8))
 
     await Promise.all(Array.from({ length: count }, work))
-    printFailures(results, refused)
+    // Its line would show in the output of the next cell.
+    if (!isOver()) printFailures(results, refused)
   } finally {
     release()
   }
@@ -304,6 +316,7 @@ self.addEventListener('message', async ({ data }: MessageEvent) => {
   let error: string | undefined
 
   isRunning = true
+  cell++
   thrown = 0
   try {
     await execute(data.code, `[cell ${data.id}]`)
