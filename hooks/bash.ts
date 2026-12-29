@@ -1,4 +1,5 @@
 import type { MatchedHook } from 'claude-code'
+import { sizeOf } from './bridge'
 import type { Setup } from './code'
 import { readSteer } from './levels'
 import { steer } from './steer'
@@ -51,18 +52,21 @@ export async function steerBash(
       }
     : await next(e)
 
-  // Said once, then at every fifth: each one costs context too.
+  const fullChars = ran.deny === undefined ? sizeOf(ran) : 0
   const isBig =
     mode !== 'off' &&
     !advice &&
     !e.agentId &&
-    ran.deny === undefined &&
-    // The text of a long output is only its start.
-    ((ran.result as { persistedOutputSize?: number } | undefined)?.persistedOutputSize ??
-      ran.text?.length ??
-      0) > BIG &&
-    outputHints++ % 5 === 0 &&
+    fullChars > BIG &&
     (await canRunCode($, isInteractive))
+  // Said once, then at every fifth of its kind: each one costs context too.
+  const hint = isBig
+    ? outputHints++ % 5 === 0
+      ? `That output is long. If you need only a part of one like it, run the command with bash() in ${TOOL} next time and print that part.`
+      : undefined
+    : advice && ran.deny === undefined && hints++ % 5 === 0
+      ? `Next time, write a step like this as code in one ${TOOL} call and print only the answer.`
+      : undefined
 
   const usage: Usage = {
     tool: 'Bash',
@@ -78,16 +82,12 @@ export async function steerBash(
     totalMs: Date.now() - startedAt,
     isSubagent: e.agentId !== undefined,
     advice: advice ?? (isBig ? 'big-output' : undefined),
+    isHinted: hint !== undefined,
+    fullChars,
   }
 
   record(usage)
   await save($)
-
-  const hint = isBig
-    ? `That output is long. If you need only a part of one like it, run the command with bash() in ${TOOL} next time and print that part.`
-    : advice && ran.deny === undefined && hints++ % 5 === 0
-      ? `Next time, write a step like this as code in one ${TOOL} call and print only the answer.`
-      : undefined
 
   if (ran.deny !== undefined || !hint) return ran
   return { ...ran, context: [...(ran.context ?? []), hint] }

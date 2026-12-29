@@ -36,7 +36,11 @@ export type Usage = {
   /** The class of the error that ended the code. */
   errorKind?: string
   // Bash
+  /** What Code could have done better, whether or not the model was told. */
   advice?: Advice | 'big-output'
+  isHinted?: boolean
+  /** All of the output. `outputChars` is what the model got of a long one. */
+  fullChars?: number
 }
 
 // Only these names are recorded: a class of the code's own could say anything.
@@ -54,11 +58,15 @@ const KINDS = new Set(
     .split(' '),
 )
 
-/** The class that the kernel named, if it is on the fixed list, else `other`. */
-export function errorKind(name?: string | null) {
-  if (name?.startsWith('ToolError'))
+/**
+ * The class that the kernel named, if it is on the fixed list, else `other`. Code can
+ * throw an error whose name is no string.
+ */
+export function errorKind(name: unknown) {
+  if (typeof name !== 'string') return 'other'
+  if (name.startsWith('ToolError'))
     return /^ToolError: (Bash|Read|Edit|Write)$/.test(name) ? name : 'ToolError'
-  return name && KINDS.has(name) ? name : 'other'
+  return KINDS.has(name) ? name : 'other'
 }
 
 export function outcomeOf(done: Done | undefined, { isKilled }: Kernel): Outcome {

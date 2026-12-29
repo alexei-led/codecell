@@ -50,7 +50,7 @@ for (const r of await batch(["make lint", "make test"]))
 - In parallel: reads and checks. One at a time: edits, `git`, deploys, and anything that writes the same files.
 - What ran stays ran. For all or nothing, check everything that can fail first, then change.
 - Retry only what is safe twice, such as a read over the network. Never retry a write, a push or a refusal.
-- `.ok` is false and `.code` empty for a command that Claude Code moved to the background: it has not ended.
+- `.ok` is false and `.code` empty for a command that Claude Code moved to the background: it has not ended, and `bash()` does not raise. Check `.ok` before a step that depends on a long command.
 - `check=False` covers an exit code only. A refusal raises `ToolError`; `batch()` reports it as `.ok` false with `.code` empty. After a refusal, do not get the same result with `open()` or `subprocess`.
 
 Other tools in parallel:
@@ -63,9 +63,13 @@ with ThreadPoolExecutor(8) as pool:
 ```
 
 ```ts
-const texts = await Promise.allSettled(
+const settled = await Promise.allSettled(
   paths.map((file_path) => tool("Read", { file_path })),
 );
+for (const r of settled)
+  console.log(
+    r.status === "fulfilled" ? r.value.slice(0, 2000) : String(r.reason),
+  );
 ```
 
 `json`, `re`, `os`, `glob` and `Path` are imported in Python.

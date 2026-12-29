@@ -59,7 +59,7 @@ results.map((r) => [r.command, r.ok, r.code]);
 
 ### Failed commands
 
-`bash(command, check=False)` (TypeScript: `bash(command, { check: false })`) returns a command that exited with a code other than 0, with `.ok` false and `.code`. A refusal still raises `ToolError`. Claude Code takes an exit of 1 from `grep`, `test` or `diff` for no failure: such a result is `.ok`, with `.code` 1. A command that Claude Code moved to the background, as at its time limit, has not ended: `.ok` is false and `.code` empty.
+`bash(command, check=False)` (TypeScript: `bash(command, { check: false })`) returns a command that exited with a code other than 0, with `.ok` false and `.code`. A refusal still raises `ToolError`. Claude Code takes an exit of 1 from `grep`, `test` or `diff` for no failure: such a result is `.ok`, with `.code` 1. A command that Claude Code moved to the background, as at its time limit, has not ended: `.ok` is false and `.code` empty, and `bash()` does not raise. Check `.ok` before a step that depends on a long command.
 
 Libraries that start processes (plumbum, sh, execa, dax, zx, `Bun.$`) bypass the rules in the same way. We do not recommend them.
 
