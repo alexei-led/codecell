@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.1 (2026-12-29)
 
 The first published 0.6 release. 0.6.0 was tagged but never published, so this one brings all of 0.6.0 below too.
 
