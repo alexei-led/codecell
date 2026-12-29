@@ -8,6 +8,9 @@ import { record, save, type Usage } from './usage'
 type Hook = Parameters<MatchedHook<'tool.call', { tool: 'Bash' }>>
 
 let hints = 0
+let outputHints = 0
+/** Characters of a Bash output that code would mostly have kept out. */
+const BIG = 10_000
 
 /**
  * Whether the model can run code instead: it has the tool, and no rule refuses it.
@@ -48,6 +51,19 @@ export async function steerBash(
       }
     : await next(e)
 
+  // Said once, then at every fifth: each one costs context too.
+  const isBig =
+    mode !== 'off' &&
+    !advice &&
+    !e.agentId &&
+    ran.deny === undefined &&
+    // The text of a long output is only its start.
+    ((ran.result as { persistedOutputSize?: number } | undefined)?.persistedOutputSize ??
+      ran.text?.length ??
+      0) > BIG &&
+    outputHints++ % 5 === 0 &&
+    (await canRunCode($, isInteractive))
+
   const usage: Usage = {
     tool: 'Bash',
     outcome: next.signal.aborted
@@ -61,18 +77,18 @@ export async function steerBash(
     outputChars: (ran.deny ?? ran.text ?? '').length,
     totalMs: Date.now() - startedAt,
     isSubagent: e.agentId !== undefined,
-    advice,
+    advice: advice ?? (isBig ? 'big-output' : undefined),
   }
 
   record(usage)
   await save($)
 
-  if (!advice || ran.deny !== undefined || hints++ % 5 !== 0) return ran
-  return {
-    ...ran,
-    context: [
-      ...(ran.context ?? []),
-      `Next time, write a step like this as code in one ${TOOL} call and print only the answer.`,
-    ],
-  }
+  const hint = isBig
+    ? `That output is long. If you need only a part of one like it, run the command with bash() in ${TOOL} next time and print that part.`
+    : advice && ran.deny === undefined && hints++ % 5 === 0
+      ? `Next time, write a step like this as code in one ${TOOL} call and print only the answer.`
+      : undefined
+
+  if (ran.deny !== undefined || !hint) return ran
+  return { ...ran, context: [...(ran.context ?? []), hint] }
 }

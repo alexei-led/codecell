@@ -1,6 +1,7 @@
 import type { EngineInterface, PluginOptions, PromptOrigin } from 'claude-code'
 import { reset, save } from './actions'
 import { stopJob } from './jobs'
+import { describe } from './kernel'
 import { readView } from './live'
 import {
   CHOICE_ABOUT,
@@ -17,6 +18,7 @@ import {
 } from './options'
 import { openPane } from './pane'
 import { stopMain } from './pool'
+import { runUsage } from './stats'
 import { clock, ENDINGS, short, time } from './text'
 import { check, getManifest, rowsOf } from './versions'
 
@@ -30,6 +32,7 @@ export const WORDS: Word[] = [
   { name: 'status', about: 'What runs, and the idle interpreters' },
   { name: 'runtimes', about: 'Python, Bun, uv and Claude Code versions' },
   { name: 'calls', about: 'The last calls' },
+  { name: 'stats', about: 'Calls, errors and savings for 7 days, or as many as given' },
   { name: 'get', about: 'Show an option', takes: 'option' },
   { name: 'set', about: 'Change an option', takes: 'option' },
   { name: 'unset', about: 'Back to the default', takes: 'option' },
@@ -142,6 +145,7 @@ const HELP = [
   `/${NAME} status           what runs`,
   `/${NAME} runtimes         versions`,
   `/${NAME} calls [n]        the last calls`,
+  `/${NAME} stats [days]     calls, errors and savings`,
   `/${NAME} get [option]     show options`,
   `/${NAME} set <option> <value>`,
   `/${NAME} unset <option>   back to the default`,
@@ -185,6 +189,18 @@ async function lines(
           call =>
             `${call.outcome === 'ok' ? '✓' : '✗'} ${time(call.at)} ${short(call.language)}  ${call.title}  ${ENDINGS[call.outcome] ?? `${(call.runMs / 1000).toFixed(1)} s`}`,
         )
+    }
+    case 'stats': {
+      const days = Number(first ?? 7)
+
+      if (!(days > 0)) return ['✗ stats takes a number of days.']
+      try {
+        const report = await runUsage($, ['--days', String(days), '--by', 'project'])
+
+        return report.trimEnd().split('\n')
+      } catch (error) {
+        return [`✗ ${describe(error)}`]
+      }
     }
     case 'get':
       if (first === undefined) return NAMES.map(line)

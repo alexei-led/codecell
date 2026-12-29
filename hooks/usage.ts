@@ -3,8 +3,9 @@ import type { Language, Outcome } from '../types'
 import type { Tally } from './bridge'
 import type { Done, Kernel } from './kernel'
 import type { Advice } from './steer'
+import { getManifest } from './versions'
 
-/** One call by the model. Sizes and times only: no code, command or output. */
+/** One call by the model. Sizes, times and names only: no code, command or output. */
 export type Usage = {
   tool: 'Code' | 'Bash'
   outcome: Outcome
@@ -25,8 +26,39 @@ export type Usage = {
   /** What inner calls returned to the code instead of to the model. */
   innerChars?: number
   innerMs?: number
+  innerFailed?: number
+  innerCharsByTool?: Record<string, number>
+  /** The most inner calls under way at once, and the time that running them so saved. */
+  parallelPeak?: number
+  parallelSavedMs?: number
+  /** A command's output reached the code without a part of it. */
+  isCut?: boolean
+  /** The class of the error that ended the code. */
+  errorKind?: string
   // Bash
-  advice?: Advice
+  advice?: Advice | 'big-output'
+}
+
+// Only these names are recorded: a class of the code's own could say anything.
+const KINDS = new Set(
+  [
+    'ArithmeticError AssertionError AttributeError EOFError FileExistsError',
+    'FileNotFoundError ImportError IndentationError IndexError IsADirectoryError',
+    'JSONDecodeError KeyError KeyboardInterrupt LookupError MemoryError',
+    'ModuleNotFoundError NameError NotADirectoryError OSError OverflowError',
+    'PermissionError RangeError RecursionError ReferenceError RuntimeError',
+    'SyntaxError SystemExit TimeoutError TypeError UnboundLocalError',
+    'UnicodeDecodeError ValueError ZeroDivisionError AggregateError Error',
+  ]
+    .join(' ')
+    .split(' '),
+)
+
+/** The class that the kernel named, if it is on the fixed list, else `other`. */
+export function errorKind(name?: string | null) {
+  if (name?.startsWith('ToolError'))
+    return /^ToolError: (Bash|Read|Edit|Write)$/.test(name) ? name : 'ToolError'
+  return name && KINDS.has(name) ? name : 'other'
 }
 
 export function outcomeOf(done: Done | undefined, { isKilled }: Kernel): Outcome {
@@ -34,10 +66,16 @@ export function outcomeOf(done: Done | undefined, { isKilled }: Kernel): Outcome
   return done.stopped ?? (done.ok ? 'ok' : 'error')
 }
 
-export const inner = ({ calls, chars, ms }: Tally) => ({
-  innerCalls: calls,
-  innerChars: chars,
-  innerMs: ms,
+export const inner = (tally: Tally) => ({
+  innerCalls: tally.calls,
+  innerChars: tally.chars,
+  innerMs: tally.ms,
+  innerFailed: tally.failed,
+  innerCharsByTool: tally.charsBy,
+  parallelPeak: tally.peak,
+  // The calls' own times, less the time that the code waited for them.
+  parallelSavedMs: Math.max(0, tally.ms - tally.waitedMs),
+  isCut: tally.cut.size > 0,
 })
 
 // Some months of records. At the limit the older half goes.
@@ -63,15 +101,22 @@ export async function save($: EngineInterface) {
   if (saving.length === 0) return
   unsaved = []
   try {
-    const [session, prompt, model, env] = await Promise.all([
+    const [session, prompt, model, env, root, manifest] = await Promise.all([
       $.session.id(),
       $.session.turns(),
       $.session.model(),
       $.process.hookEnv(),
+      $.session.root().catch(() => ''),
+      getManifest($).catch(() => undefined),
     ])
-    const lines = saving.map(
-      usage => `${JSON.stringify({ session, prompt, model, ...usage })}\n`,
-    )
+    const where = {
+      session,
+      prompt,
+      model,
+      project: root.split('/').at(-1),
+      version: manifest?.version,
+    }
+    const lines = saving.map(usage => `${JSON.stringify({ ...where, ...usage })}\n`)
 
     await $.process.run(
       ['sh', '-c', KEEP, 'sh', `${env.CLAUDE_PLUGIN_DATA}/usage.jsonl`],

@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 MANIFEST = ROOT / ".claude-plugin/plugin.json"
 CHANGELOG = ROOT / "CHANGELOG.md"
 # What a user of the mod runs. A change elsewhere needs no release.
-SHIPPED = [".claude-plugin", "hooks", "kernel", "skills", "types"]
+SHIPPED = [".claude-plugin", "hooks", "kernel", "skills", "types", "scripts/usage.py"]
 
 
 def section(text, title):

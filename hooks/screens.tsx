@@ -128,7 +128,7 @@ export const rule = ({ kit: { Text }, width }: Screen) => (
   <Text color="subtle">{'─'.repeat(width - 1)}</Text>
 )
 
-function callRow(screen: Screen, call: Call, width: number) {
+export function callRow(screen: Screen, call: Call, width: number) {
   const {
     kit: { Button, Text },
     item,
@@ -844,7 +844,7 @@ export function stepped(name: NumberName, values: Values, direction: 1 | -1) {
 }
 
 const KEYS = [
-  ['1 2 3 4 ← →', 'tabs'],
+  ['1 – 5 ← →', 'tabs'],
   ['j k tab', 'next or previous item'],
   ['enter', 'open or press the item'],
   ['↑ ↓', 'scroll'],
@@ -855,7 +855,8 @@ const KEYS = [
   ['d', 'dismiss a problem'],
   ['- +', 'in Settings: change the value'],
   ['z', 'in Settings: revert'],
-  ['v', 'in Runtimes: check again'],
+  ['o e s p', 'in Stats: overview, errors, savings, period'],
+  ['v', 'in Runtimes and Stats: read again'],
   ['t c', 'in an open call: go to it, copy its code'],
 ]
 

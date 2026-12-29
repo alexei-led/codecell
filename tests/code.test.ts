@@ -4,6 +4,7 @@ import { readLimits } from '../hooks/limits'
 import { findRuntimes } from '../hooks/runtimes'
 import { steer } from '../hooks/steer'
 import { codeTool } from '../hooks/tool'
+import { errorKind } from '../hooks/usage'
 import {
   agent,
   endTurn,
@@ -230,8 +231,50 @@ test('a background run returns at once and its output comes as a message', async
   const [usage] = saved.map(line => JSON.parse(line))
 
   expect(usage.innerCalls).toEqual({ Bash: 1 })
-  expect(usage.innerChars).toBe(OUTPUT.length)
+  expect(usage).toMatchObject({
+    innerChars: OUTPUT.length,
+    innerCharsByTool: { Bash: OUTPUT.length },
+    innerFailed: 0,
+    parallelPeak: 1,
+    project: 'project',
+  })
   expect(saved.join().includes('SECRET')).toBe(false)
+})
+
+// A name from the code's own classes could say anything, so it is not recorded.
+test('the record names the error from a fixed list', () => {
+  const cases = {
+    NameError: 'NameError',
+    'ToolError: Bash': 'ToolError: Bash',
+    'ToolError: mcp__secret__tool': 'ToolError',
+    AcmePayrollError: 'other',
+    '': 'other',
+  }
+
+  for (const [name, kind] of Object.entries(cases))
+    expect([name, errorKind(name)]).toEqual([name, kind])
+})
+
+// Said at the first long output and then at every fifth, as each hint costs context.
+test('a long Bash output gets a hint, and the record says so', async ($, on) => {
+  const saved = usageLog(on)
+  let text = 'x'.repeat(10_001)
+
+  fakeKernel(on, 'Bash', {})
+  on('tool.check', () => ({ decision: 'allow' }))
+  on('tool.call', () => ({ result: {}, text }))
+
+  // Not inline code, which gets its own advice.
+  const plain = { tool: 'Bash', tool_use_id: 'b1', command: 'cat big.log' } as const
+  const hinted: boolean[] = []
+
+  for (let at = 0; at < 6; at++)
+    hinted.push(/That output is long/.test(String((await $.tool.call(plain)).context)))
+  text = 'short'
+  hinted.push((await $.tool.call(plain)).context !== undefined)
+
+  expect(hinted).toEqual([true, false, false, false, false, true, false])
+  expect(JSON.parse(saved[0]!).advice).toBe('big-output')
 })
 
 // Without the flag the engine runs an added tool unasked. A project's settings can
@@ -387,7 +430,7 @@ test("a subagent's interpreters end with its turn, and it is told", async ($, on
 })
 
 // The engine refuses each call that a mod makes under one.
-test('a teammate does not get the tool, and a subagent does', async ($, on) => {
+test('a teammate or a workflow agent does not get the tool, a subagent does', async ($, on) => {
   const provider = { plugin: 'codecell', tier: 'user' } as const
 
   on('tool.offer', () => ({ isOffered: true }))
@@ -398,6 +441,8 @@ test('a teammate does not get the tool, and a subagent does', async ($, on) => {
     [undefined, true],
     ['a1', true],
     ['t1', false],
+    // A workflow's agent is in no list.
+    ['wf1', false],
   ] as const)
     expect(await $.tool.offer({ tool: 'Code', provider, for: 'list', agentId })).toEqual({
       isOffered,

@@ -69,7 +69,48 @@ export type Runtimes = {
   python?: { version?: string; from?: string; path?: string }
 }
 
-export type Tab = 'home' | 'calls' | 'runtimes' | 'settings'
+export type Tab = 'home' | 'calls' | 'stats' | 'runtimes' | 'settings'
+
+export type StatsView = 'overview' | 'errors' | 'savings'
+
+/** One tool's side of a report, per call where it says a size or a time: medians. */
+export type ToolStats = {
+  calls: number
+  ok: number
+  outputChars: number
+  totalMs: number
+  /** Outputs over 10,000 characters. */
+  big: number
+}
+
+/** What `scripts/usage.py --json` prints. */
+export type Stats = {
+  code: ToolStats
+  bash: ToolStats
+  /** Tool calls made inside Code. */
+  ops: number
+  returned: number
+  printed: number
+  kept: number
+  /** The day, its Code calls and the characters they kept. */
+  days: [string, number, number][]
+  errors: [string, number][]
+  /** A tool called from code, how often, and the characters it returned. */
+  tools: [string, number, number][]
+  parallelSavedMs: number
+  waitMs: number
+  innerFailed: number
+  denied: number
+  timeouts: number
+  hints: number
+}
+
+export type StatsState = {
+  days: number
+  isLoading?: boolean
+  data?: Stats
+  problem?: string
+}
 
 /**
  * `callId`: the call whose code and output the pane shows. `draft`: options changed
@@ -77,6 +118,7 @@ export type Tab = 'home' | 'calls' | 'runtimes' | 'settings'
  */
 export type PaneState = {
   tab: Tab
+  statsView?: StatsView
   isHelp?: boolean
   callId?: string
   draft?: Record<string, string | number>
@@ -92,6 +134,7 @@ declare module 'claude-code' {
       opened: StateFamily<boolean | null>
       pane: Shaped<PaneState>
       runtimes: Shaped<Runtimes>
+      stats: Shaped<StatsState>
     }
   }
 }

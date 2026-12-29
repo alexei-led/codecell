@@ -51,15 +51,18 @@ export const register: Register = (on, options) => {
     return { value: [...listed.value, codeTool(limits, when, await runtimes)] }
   })
 
-  // The engine lets no mod run a tool under a teammate, so it is left with Bash.
+  // The engine lets no mod run a tool under a teammate or a workflow's agent, so they
+  // are left with Bash. A workflow's agent is in no list.
   on('tool.offer', { tool: TOOL }, async ($, e, next) => {
-    const agents = e.agentId ? await $.agent.list() : []
-    const isTeammate = agents.some(
-      ({ id, kind }) => id === e.agentId && kind === 'in_process_teammate',
+    if (!e.agentId) return next(e)
+
+    const agents = await $.agent.list()
+    const isSubagent = agents.some(
+      ({ id, kind }) => id === e.agentId && kind === 'local_agent',
     )
 
-    return isTeammate ? { isOffered: false } : next(e)
-  })
+    return isSubagent ? next(e) : { isOffered: false }
+  }).catch((_, e, next) => (e.agentId ? { isOffered: false } : next(e)))
 
   on('tool.call', { tool: TOOL }, ($, e, next) => callCode($, e, next)).catch(
     // Without an answer here, the engine would run the call without the hook.
