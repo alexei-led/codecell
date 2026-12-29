@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.6 (2026-12-29)
+
+- In auto mode, `DO_NOT_TRACK` stops Claude Code from checking `Code` calls, and without a gateway so do `DISABLE_TELEMETRY` and `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`. Claude Code then asked about each call without saying why. The mod now shows the cause and the fix. [Troubleshooting](docs/install.md#auto-mode-asks-about-every-code-call).
+
 ## 0.5.5 (2026-12-27)
 
 - When a command in `bash()` fails, Claude Code gives the code only about 10,000 characters of its output, without the middle. The result now says so. Before, a search for failed tests could find two of five and look complete. It also says so when Claude Code could not save a long output to disk and the code got only its start.

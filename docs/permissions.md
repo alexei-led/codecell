@@ -44,6 +44,6 @@ If you turn the sandbox on or off or change its settings, the next call restarts
 
 ## Auto mode and February 16, 2027
 
-Claude Code's server gives no verdict on a call of a tool that a mod adds under a plain name. The mod gets a verdict by making the call again through `$.agent.call`, which uses Claude Code's own classifier requests.
+Claude Code's server gives no verdict on a call of a tool that a mod adds under a plain name. Some environment variables, `DO_NOT_TRACK` among them, stop the requests below already today: see [Troubleshooting](install.md#auto-mode-asks-about-every-code-call). The mod gets a verdict by making the call again through `$.agent.call`, which uses Claude Code's own classifier requests.
 
 Anthropic [announced conditions under which those requests end](https://code.claude.com/docs/en/auto-mode-classifier-billing#when-the-fallback-ends) from February 16, 2027 (18:00 UTC). The page does not mention mods. So expect permission prompts or denials from that date. This is our reading, not a test. Test before the date.
