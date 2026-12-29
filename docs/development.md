@@ -39,13 +39,13 @@ The workflow makes the GitHub release with an attested archive, then moves the `
 
 ## Usage records
 
-Each `Code` and `Bash` call adds one line to `~/.claude/plugins/data/codecell*/usage.jsonl`: outcome, sizes, times, model, and the names of tools that the code called. The record holds no code, command or output. It stays on your machine. At 10 MB the older half is deleted.
+Each `Code` and `Bash` call adds one line to `~/.claude/plugins/data/codecell*/usage.jsonl`: outcome, sizes, times, model, version, the name of the project's folder, the class of an error from a fixed list, and the names of tools that the code called. The record holds no code, command or output. It stays on your machine. At 10 MB the older half is deleted.
 
 ```sh
-uv run scripts/usage.py --days 7 --by model
+uv run scripts/usage.py --days 7 --by project
 ```
 
-`--by` takes `model`, `language` or `session`. The report does not measure tokens; characters are the closest number.
+`--by` takes `model`, `language`, `session`, `project` or `version`. `--json` prints the summary that the Stats tab draws. The report does not measure tokens; characters are the closest number.
 
 ## Images
 

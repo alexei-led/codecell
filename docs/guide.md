@@ -10,7 +10,8 @@
 
 - A call returns the text that the model would read. `.data` holds the structured result.
 - Python also takes a call as TypeScript writes it, `await tool("Read", {"file_path": p})`, and finds the data without `.data`: `r.stdout`, `r["file"]`. Top-level `await` works for other code too. Each call to `Code` has an event loop of its own, so a task does not go on in the next one.
-- A refused or failed call raises `ToolError`.
+- A refused or failed call raises `ToolError`. [`bash(command, check=False)`](#failed-commands) returns a failed command instead.
+- Python has `json`, `re`, `os`, `glob` and `Path` imported.
 - Code cannot start another `Code` call.
 - The last expression is printed. In Python it is the `repr`, so use `print()` for text.
 - Printed output over 30,000 bytes is cut in the middle. The result names the lines that were cut and a file that holds all of it, up to 10 MB. The file goes with the interpreter, so a background job has none.
@@ -31,18 +32,34 @@ collections.Counter(r["route"] for r in rows).most_common(5)
 
 One `bash()` call took about 270 ms on one test machine, because the permission rules and the hooks run. A direct `subprocess` took 8 ms. But no permission rule, hook or classifier sees a direct subprocess. Only the sandbox limits it.
 
-So use `bash()`, and run independent calls in parallel:
+So use `bash()`, and run independent commands in parallel. `batch()` does that, 8 at once, and returns a result for each command, in their order:
 
 ```python
-from concurrent.futures import ThreadPoolExecutor
-
-with ThreadPoolExecutor(8) as pool:
-    outs = list(pool.map(bash, commands))
+results = batch(["make lint", "make test"])
+[(r.command, r.ok, r.code) for r in results]
 ```
 
 ```ts
-const outs = await Promise.all(commands.map((c) => bash(c)));
+const results = await batch(["make lint", "make test"]);
+results.map((r) => [r.command, r.ok, r.code]);
 ```
+
+| Need                                 | Use                                            |
+| ------------------------------------ | ---------------------------------------------- |
+| Some may fail: checks, reads, probes | `batch(commands)`, then look at `.ok`          |
+| No more work after the first failure | `batch(commands, stop_on_error=True)`          |
+| Each step needs the one before       | plain `bash()` calls: the first failure raises |
+
+- `batch()` prints a line with every refused command, the first five failed ones and how many more failed, so a failure shows also when the code does not look.
+- With `stop_on_error` (TypeScript: `stopOnError`), commands that already run go on. Those that did not start come back as skipped, with `.code` empty. `workers` changes how many run at once.
+- Run reads and checks in parallel. Run edits, `git` and deploys one at a time.
+- Nothing is all-or-nothing: what ran stays. Check all that can fail first, then change.
+- Retry only a command that is safe to run twice, such as a read. Never retry a push, a deploy or a refused call.
+- For other tools use `ThreadPoolExecutor`, or `Promise.allSettled`. When a call in a TypeScript cell fails, the cell waits up to 10 minutes for its other calls, so that one failure in `Promise.all` does not cancel the rest. A cell without a failure cancels what it did not await.
+
+### Failed commands
+
+`bash(command, check=False)` (TypeScript: `bash(command, { check: false })`) returns a command that exited with a code other than 0, with `.ok` false and `.code`. A refusal still raises `ToolError`. Claude Code takes an exit of 1 from `grep`, `test` or `diff` for no failure: such a result is `.ok`, with `.code` 1. A command that Claude Code moved to the background, as at its time limit, has not ended: `.ok` is false and `.code` empty.
 
 Libraries that start processes (plumbum, sh, execa, dax, zx, `Bun.$`) bypass the rules in the same way. We do not recommend them.
 
@@ -69,7 +86,7 @@ tools: Read, Bash, Code
 - Its interpreters end with its turn. If a message resumes it, its next call says that the variables are gone.
 - The pane and the row by the prompt show running calls of the main conversation only. Background jobs of subagents are there too.
 - Bash steering does not refuse or hint in a subagent.
-- A teammate in an agent team does not get `Code`: Claude Code lets no mod run tools under a teammate. It uses Bash.
+- A teammate in an agent team does not get `Code`, and neither does an agent of a workflow: Claude Code lets no mod run tools under them. They use Bash.
 
 Code can also start subagents, several at once, and use their answers. Give `run_in_background: false`, or the call returns before the subagent has an answer:
 
@@ -138,6 +155,7 @@ The row appears for a long call, a background job or a problem, and only then. A
 | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Home     | A problem, both interpreters, the running call, background jobs, the last calls, versions                                                        |
 | Calls    | The last 20 calls. Open one to see its code and output, copy the code, or go to it in the transcript.                                            |
+| Stats    | Calls, errors and savings over 24 hours, 7 days or all records. [Statistics](#statistics)                                                        |
 | Runtimes | The versions of Python, Bun, uv and Claude Code, where Python comes from, the sandbox, and which tools the code called                           |
 | Settings | The [options](install.md#configure). Change them with `‹` `›`, `-` `+` or a click, then save. A save loads the mod again, so variables are lost. |
 
@@ -145,28 +163,29 @@ The bar of a running call measures its time limit. Like the limit, it counts the
 
 <img alt="The Runtimes tab: Python and Bun with their versions, uv, Claude Code and the sandbox, and a bar chart of the tools that code called." src="assets/screen-runtimes.png" width="840">
 
-<!-- Screenshot of the tab "3 Runtimes": Python 3.15.2 from .venv/bin/python, Bun 1.5.0 for TypeScript and JavaScript, uv 0.14.0, Claude Code 2.1.358, sandbox on, and "Read 5" under "Called from code". -->
+<!-- Screenshot of the tab "4 Runtimes": Python 3.15.2 from .venv/bin/python, Bun 1.5.0 for TypeScript and JavaScript, uv 0.14.0, Claude Code 2.1.358, sandbox on, and "Read 5" under "Called from code". -->
 
 Versions show when the pane opens. To read them, the mod runs `uv`, `bun` and `python3` with `--version`. It runs nothing of your project for this: not a program inside it or in the active virtual environment, and not a `python` or `bun` command that you set yourself. For Python it reads `pyvenv.cfg` or `.python-version`. A `○` marks a version that is not confirmed: the pane shows the exact interpreter once one holds your variables.
 
 <img alt="The Settings tab: three time limits with arrows and bars, and the choices use and steer." src="assets/screen-settings.png" width="840">
 
-<!-- Screenshot of the tab "4 Settings": timeout 120 s, maxTimeout 600 s and backgroundTimeout 3600 s, each with arrows and marked default; use with low, balanced (chosen), high and max; steer with auto (chosen), deny, hint and off. The Python and Bun commands are below, out of sight. -->
+<!-- Screenshot of the tab "5 Settings": timeout 120 s, maxTimeout 600 s and backgroundTimeout 3600 s, each with arrows and marked default; use with low, balanced (chosen), high and max; steer with auto (chosen), deny, hint and off. The Python and Bun commands are below, out of sight. -->
 
-| Key                      | Action                                                                           |
-| ------------------------ | -------------------------------------------------------------------------------- |
-| `1` `2` `3` `4`, `←` `→` | Change the tab                                                                   |
-| `j` `k`, `tab`           | Go to the next or previous item                                                  |
-| `enter`                  | Open or press the item                                                           |
-| `s`                      | Stop the running call. In Settings: save                                         |
-| `x`                      | Stop the oldest job. Claude learns it with your next prompt, and no turn starts. |
-| `r`                      | Reset the idle interpreters (asks first)                                         |
-| `d`                      | Dismiss a problem                                                                |
-| `-` `+`, `z`             | In Settings: change the value of a row, revert                                   |
-| `v`                      | In Runtimes: check the versions again                                            |
-| `t`, `c`                 | In an open call: go to it in the transcript, copy its code                       |
-| `?`                      | Show all keys                                                                    |
-| `esc`                    | Back. In a list: close                                                           |
+| Key                 | Action                                                                           |
+| ------------------- | -------------------------------------------------------------------------------- |
+| `1` to `5`, `←` `→` | Change the tab                                                                   |
+| `j` `k`, `tab`      | Go to the next or previous item                                                  |
+| `enter`             | Open or press the item                                                           |
+| `s`                 | Stop the running call. In Settings: save                                         |
+| `x`                 | Stop the oldest job. Claude learns it with your next prompt, and no turn starts. |
+| `r`                 | Reset the idle interpreters (asks first)                                         |
+| `d`                 | Dismiss a problem                                                                |
+| `-` `+`, `z`        | In Settings: change the value of a row, revert                                   |
+| `v`                 | In Runtimes and Stats: read again                                                |
+| `o` `e` `s`, `p`    | In Stats: overview, errors, savings, period                                      |
+| `t`, `c`            | In an open call: go to it in the transcript, copy its code                       |
+| `?`                 | Show all keys                                                                    |
+| `esc`               | Back. In a list: close                                                           |
 
 In fullscreen, everything also works with the mouse. If the pane has no focus, click it or press `ctrl+x tab`. Code and output of past calls stay in memory only, so a reload of the mod drops them from the pane.
 
@@ -179,6 +198,7 @@ In fullscreen, everything also works with the mouse. If the pane has no focus, c
 | `/codecell runtimes`             | Lists the versions                                 |
 | `/codecell doctor`               | The same, with what to do about a missing one      |
 | `/codecell calls [n]`            | Lists the last calls                               |
+| `/codecell stats [days]`         | Calls, errors and savings, 7 days by default       |
 | `/codecell get [option]`         | Shows options                                      |
 | `/codecell set <option> <value>` | Changes an option, the same one that `/config` has |
 | `/codecell unset <option>`       | Puts the default back                              |
@@ -189,6 +209,18 @@ In fullscreen, everything also works with the mouse. If the pane has no focus, c
 Once you type a letter of a word, the prompt suggests the rest under Claude Code's own suggestions. Pick a row with `↓` and take it with `tab`.
 
 A change asks first when it would lose variables or end a run. A change of `python` or `bun` always asks, because it names a program that runs. It works only at the prompt of the session and in the pane in your terminal, not from Remote Control or the SDK. Under `claude -p` nobody can answer, so such a change is not saved.
+
+## Statistics
+
+The Stats tab and `/codecell stats` read the [usage records](development.md#usage-records) of this machine. They need `python3` or uv outside the project: a Python of the project does not run.
+
+| View     | Shows                                                                                                  |
+| -------- | ------------------------------------------------------------------------------------------------------ |
+| Overview | `Code` and Bash calls, how many ended well, characters that were not printed, what to look at, by day  |
+| Errors   | Why `Code` calls did not end well, and the last failed calls of this conversation                      |
+| Savings  | What tool calls in code returned and what the model got, `Code` next to Bash, the tools that code used |
+
+The saving is an upper bound: with Bash, the model might have asked for less. Records from before 0.6.0 have no error reason and show as `error`.
 
 ## Libraries
 

@@ -69,10 +69,24 @@ Sources: [Code Mode](https://code.claude.com/docs/en/code-mode), [changelog](htt
 | Wall time                                | 93 s            | 88 s         |
 
 - No saving in total tokens, cost, time or accuracy. About half the tool output entered the conversation.
-- The mod of that test added about 1,000 tokens to each request. With the shorter texts, at the default `use` level on Claude Code 2.1.358, it adds about 1,200.
+- The mod of that test added about 1,000 tokens to each request. In the test below, with 0.6.0 at the default `use` level on Claude Code 2.1.358, it added about 1,350.
 - The `Code` calls in the test made no `bash()` or `tool()` call. The test compares persistent Python with Bash, not tool calls from code.
 - The first grader was too strict about names (`Class.method`). The table shows the corrected result. The strict scores are 8 and 7.
 - Three runs per case, small synthetic tasks, one model: an indication, not a proof. Long sessions, large data and MCP tools were not measured.
+
+A second test, on December 29, 2026, used tasks with large output: 12 logs of 1,500 lines, 150 JSON files and a build log of 4,000 lines. 18 runs on Sonnet, three for each task, with and without 0.6.0, headless, with the sandbox on.
+
+| Mean per run                             | Without the mod | With the mod |
+| ---------------------------------------- | --------------- | ------------ |
+| Correct answers, of 9                    | 9               | 9            |
+| Tokens, all kinds                        | 145k            | 86k          |
+| Characters of tool output in the context | 19.6k           | 2.9k         |
+| Cost                                     | $0.107          | $0.069       |
+| Turns                                    | 4.7             | 3.0          |
+| Wall time                                | 10 s            | 8 s          |
+
+- The tasks were chosen for large output, where code helps most. Three runs per case and synthetic data: an indication, not a proof.
+- The two tests differ in model and tasks, so read them side by side, not as one trend. With small outputs the first test found no saving.
 
 ## Published evidence
 

@@ -95,7 +95,7 @@ The level sets the description of `Code`. Except for `low`, it also sets a secti
 | `hint` | runs. A hint follows when the command starts with it                                   |
 | `off`  | nothing                                                                                |
 
-`steer` does not change what Claude is told: for that, set `use`. A hint appears on the first and then on each fifth such command. Subagents get no refusals and no hints. Neither does a session that cannot run `Code`: a rule denies it, `--tools` leaves it out, or `claude -p` has no allow rule for it.
+`steer` does not change what Claude is told: for that, set `use`. A hint appears on the first and then on each fifth such command. When `steer` is not `off`, a Bash output over 10,000 characters gets one too, on the first and then on each fifth. Subagents get no refusals and no hints. Neither does a session that cannot run `Code`: a rule denies it, `--tools` leaves it out, or `claude -p` has no allow rule for it.
 
 ## Tune
 

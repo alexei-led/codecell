@@ -21,6 +21,7 @@ import ast
 import contextlib
 import faulthandler
 import gc
+import glob
 import inspect
 import itertools
 import json
@@ -28,6 +29,7 @@ import linecache
 import os
 import platform
 import queue
+import re
 import signal
 import sys
 import tempfile
@@ -117,12 +119,18 @@ class ToolError(Exception):
 
 class ToolResult(str):
     """What the model would read, as a str; `.data` is the tool's structured result.
+    A result of bash() also has `.ok` and `.code`: they say how the command ended.
 
     Models also write `await tool()`, `.text`, `.stdout` and `["file"]`, each of which
     would cost a failed call. None of them means anything else on a str.
     """
 
     data: Any = None
+    # Declared, with no value: a value here would hide the same field of another tool.
+    ok: "bool"
+    code: "int | None"
+    command: "str | None"
+    why: "str"
 
     @property
     def text(self):
@@ -171,9 +179,76 @@ def tool(name, input=None, /, **arguments):
     return result
 
 
-def bash(command, input=None, **arguments):
-    """Run a command through Claude Code's Bash tool."""
-    return tool("Bash", input, command=command, **arguments)
+def _ended(result, ok, code, why=""):
+    """Sets how a command ended. Only on results of bash(): another tool's own `ok` or
+    `code` field stays as it is."""
+    result.ok, result.code, result.why, result.command = ok, code, why, None
+    return result
+
+
+def _failed(text, code, why):
+    result = ToolResult(text)
+    result.data = {"stdout": text, "stderr": ""}
+    return _ended(result, False, code, why)
+
+
+# A command that ran and failed. A refusal has no exit code, and always raises.
+_EXIT = re.compile(r"Bash: Exit code (\d+)\n?")
+
+
+def bash(command, input=None, *, check=True, **arguments):
+    """Run a command through Claude Code's Bash tool. With `check=False`, one that exits
+    with a code other than 0 is a result and not a ToolError."""
+    try:
+        result = tool("Bash", input, command=command, **arguments)
+    except ToolError as error:
+        ran = _EXIT.match(str(error))
+        if check or not ran:
+            raise
+        return _failed(str(error)[ran.end() :], int(ran[1]), f"exit {ran[1]}")
+    data = result.data if isinstance(result.data, dict) else {}
+    # Moved to the background, or cut off: it did not end, so it did not pass.
+    if data.get("backgroundTaskId") or data.get("interrupted"):
+        return _ended(result, False, None, "still running" if data.get("backgroundTaskId") else "interrupted")
+    # Claude Code takes an exit of 1 from grep, test or diff for no failure.
+    return _ended(result, True, 1 if data.get("returnCodeInterpretation") else 0)
+
+
+def batch(commands, *, stop_on_error=False, workers=8, **arguments):
+    """Run commands in parallel. One result for each, in their order, failed ones too.
+    With `stop_on_error`, no command starts after one failed; those that run go on."""
+    from concurrent.futures import ThreadPoolExecutor  # slow to load, as asyncio is
+
+    failed = threading.Event()
+    refused = set()
+
+    def run(command):
+        if stop_on_error and failed.is_set():
+            result = _failed("skipped: an earlier command failed", None, "skipped")
+        else:
+            try:
+                result = bash(command, check=False, **arguments)
+            except ToolError as error:
+                result = _failed(str(error), None, str(error)[:400])
+                refused.add(id(result))
+        if not result.ok:
+            failed.set()
+        result.command = command
+        return result
+
+    # One string would run each of its characters.
+    commands = [commands] if isinstance(commands, str) else list(commands)
+    with ThreadPoolExecutor(max(1, workers)) as pool:
+        results = list(pool.map(run, commands))
+    # Printed, so that a failure shows also when the code does not look. Refusals
+    # come first and are all named.
+    if bad := [r for r in results if not r.ok]:
+        first = [r for r in bad if id(r) in refused]
+        named = first + [r for r in bad if id(r) not in refused][:5]
+        more = f" and {len(bad) - len(named)} more" if len(bad) > len(named) else ""
+        why = "; ".join(f"{r.command[:60]} ({r.why})" for r in named)
+        print(f"batch: {len(bad)} of {len(results)} failed: {why}{more}")
+    return results
 
 
 def jobs():
@@ -195,6 +270,7 @@ class _Cell:
         self.code = request["code"]
         self.timeout = request["timeout"]
         self.stopped_by = None
+        self.error = None
         self.done = threading.Event()
 
 
@@ -204,7 +280,9 @@ _main_thread = threading.get_ident()
 _pid = os.getpid()
 
 _main = types.ModuleType("__main__")
-_main.__dict__.update(tool=tool, bash=bash, jobs=jobs, stop=stop, ToolError=ToolError)
+_main.__dict__.update(tool=tool, bash=bash, batch=batch, jobs=jobs, stop=stop, ToolError=ToolError)
+# Cells use these and often do not import them.
+_main.__dict__.update(glob=glob, json=json, os=os, re=re, Path=Path)
 sys.modules["__main__"] = _main
 
 
@@ -243,11 +321,15 @@ def _run(cell):
     except SystemExit as exit_:
         if exit_.code in (None, 0):
             return True
+        cell.error = "SystemExit"
         print(f"SystemExit: {exit_.code}")
     except KeyboardInterrupt:
         if not cell.stopped_by:  # the code raised it
             print("KeyboardInterrupt")
     except BaseException as error:
+        cell.error = type(error).__name__
+        if isinstance(error, ToolError):
+            cell.error += f": {str(error).split(':')[0]}"
         _mend_streams()
         report = traceback.TracebackException.from_exception(error)
         # The kernel's own frames, and those of asyncio under a top-level await.
@@ -266,6 +348,7 @@ def _finish(cell, ok, lost=False):
         fate = fate or ("" if _is_job else "Variables are kept.")
         output += "\n" * (output[-1:] not in ("", "\n")) + f"Stopped: {why}. {fate}".rstrip() + "\n"
     done = {"id": cell.id, "output": output, "ok": ok, "size": size, "stopped": cell.stopped_by, "lost": lost}
+    done["error"] = cell.error
     _send({"type": "done", **done})
 
 

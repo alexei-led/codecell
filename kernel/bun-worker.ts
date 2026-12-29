@@ -8,11 +8,17 @@ const transpiler = new Bun.Transpiler({ loader: 'ts', replMode: true } as object
 const sources = new Map<string, string[]>()
 const calls = new Map<number, (reply: Reply) => void>()
 let callId = 0
+// Calls under way. A cell ends after them: its end cancels what still runs.
+const pending = new Set<Promise<void>>()
+// Errors of the cell's calls that its code got as errors.
+let thrown = 0
+// The most that a failed cell waits for its other calls.
+const DRAIN_MS = 600_000
 let isRunning = false
 
 type Reply = {
   text?: string
-  data?: { stdout?: string }
+  data?: { stdout?: string; returnCodeInterpretation?: string }
   error?: string
   saved?: string
 }
@@ -28,12 +34,22 @@ async function tool(name: string, input: Record<string, unknown> = {}) {
 
   const id = ++callId
   const call = { type: 'call', id, tool: name, input: JSON.parse(JSON.stringify(input)) }
-  const reply = await new Promise<Reply>(resolve => {
+  const answered = new Promise<Reply>(resolve => {
     calls.set(id, resolve)
     postMessage(call)
   })
+  // Its own promise: a handler on the caller's would hide a failure nobody awaited.
+  const over = answered.then(() => {
+    pending.delete(over)
+  })
 
-  if (reply.error != null) throw new ToolError(`${name}: ${reply.error}`)
+  pending.add(over)
+  const reply = await answered
+
+  if (reply.error != null) {
+    thrown++
+    throw new ToolError(`${name}: ${reply.error}`)
+  }
   const text = reply.saved ? await Bun.file(reply.saved).text() : (reply.text ?? '')
 
   // It came cut, as the text did.
@@ -43,14 +59,123 @@ async function tool(name: string, input: Record<string, unknown> = {}) {
   return Object.assign(new String(text), { data: reply.data })
 }
 
-const bash = (command: string, input: Record<string, unknown> = {}) =>
-  tool('Bash', { ...input, command })
+type Result = string & {
+  data?: Reply['data']
+  ok: boolean
+  code: number | null
+  command?: string
+  why?: string
+}
+
+const failed = (text: string, code: number | null, why: string): Result =>
+  Object.assign(new String(text), {
+    data: { stdout: text, stderr: '' },
+    ok: false,
+    code,
+    why,
+  })
+
+// A command that ran and failed. A refusal has no exit code, and always throws.
+const EXIT = /^Bash: Exit code (\d+)\n?/
+
+/** With `check: false`, a command that exits with a code other than 0 is a result. */
+async function bash(command: string, input: Record<string, unknown> = {}) {
+  const { check = true, ...rest } = input
+
+  try {
+    const result = await tool('Bash', { ...rest, command })
+    const data = result.data as
+      | {
+          backgroundTaskId?: string
+          interrupted?: boolean
+          returnCodeInterpretation?: string
+        }
+      | undefined
+
+    // Moved to the background, or cut off: it did not end, so it did not pass.
+    if (data?.backgroundTaskId || data?.interrupted) {
+      const why = data.backgroundTaskId ? 'still running' : 'interrupted'
+
+      return Object.assign(result, { ok: false, code: null, why }) as Result
+    }
+    // Claude Code takes an exit of 1 from grep, test or diff for no failure.
+    const code = data?.returnCodeInterpretation ? 1 : 0
+
+    return Object.assign(result, { ok: true, code }) as Result
+  } catch (error) {
+    const ran = error instanceof ToolError ? EXIT.exec(error.message) : null
+
+    if (check || !ran) throw error
+    thrown--
+    return failed(
+      (error as Error).message.slice(ran[0].length),
+      Number(ran[1]),
+      `exit ${ran[1]}`,
+    )
+  }
+}
+
+/**
+ * Runs commands in parallel. One result for each, in their order, failed ones too.
+ * With `stopOnError`, no command starts after one failed; those that run go on.
+ */
+async function batch(
+  commands: string | string[],
+  { stopOnError = false, workers = 8, ...input }: Record<string, unknown> = {},
+) {
+  // One string would run each of its characters.
+  const list = typeof commands === 'string' ? [commands] : [...commands]
+  const results: Result[] = []
+  const refused = new Set<Result>()
+  let next = 0
+  let isFailed = false
+
+  async function work() {
+    while (next < list.length) {
+      const at = next++
+      const command = list[at]!
+      let result: Result
+
+      if (stopOnError && isFailed)
+        result = failed('skipped: an earlier command failed', null, 'skipped')
+      else
+        try {
+          result = await bash(command, { ...input, check: false })
+        } catch (error) {
+          if (!(error instanceof ToolError)) throw error
+          thrown--
+          result = failed(error.message, null, error.message.slice(0, 400))
+          refused.add(result)
+        }
+      isFailed ||= !result.ok
+      results[at] = Object.assign(result, { command })
+    }
+  }
+
+  await Promise.all(Array.from({ length: Math.max(1, Number(workers)) }, work))
+
+  // Printed, so that a failure shows also when the code does not look. Refusals
+  // come first and are all named.
+  const bad = results.filter(({ ok }) => !ok)
+
+  if (bad.length > 0) {
+    const named = [
+      ...bad.filter(r => refused.has(r)),
+      ...bad.filter(r => !refused.has(r)).slice(0, 5),
+    ]
+    const more = bad.length > named.length ? ` and ${bad.length - named.length} more` : ''
+    const why = named.map(r => `${r.command?.slice(0, 60)} (${r.why})`).join('; ')
+
+    console.log(`batch: ${bad.length} of ${results.length} failed: ${why}${more}`)
+  }
+  return results
+}
 const jobs = async () => (await tool('@jobs')).data
 const stop = async (id: string) => String(await tool('@stop', { id }))
 
 const require = createRequire(`${process.cwd()}/`)
 
-Object.assign(globalThis, { tool, bash, jobs, stop, ToolError, require })
+Object.assign(globalThis, { tool, bash, batch, jobs, stop, ToolError, require })
 
 // `x = 5` and `const x = 5` have a value too. Printing it would be noise.
 const ASSIGNS =
@@ -105,6 +230,32 @@ function report(error: unknown): string {
 process.on('uncaughtException', error => console.log('Uncaught:', report(error)))
 process.on('unhandledRejection', error => console.log('Unhandled:', report(error)))
 
+/** The class of what ended a cell. Its message holds a command's own output. */
+function nameOf(error: unknown) {
+  if (!(error instanceof Error)) return undefined
+  return error instanceof ToolError
+    ? `ToolError: ${error.message.split(':')[0]}`
+    : error.name
+}
+
+/**
+ * Waits for the calls of a cell in which one failed: its end would cancel them, and
+ * one failure in Promise.all must not cancel the commands beside it.
+ */
+async function drain() {
+  const until = Date.now() + DRAIN_MS
+
+  while (pending.size > 0 && Date.now() < until) {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const late = new Promise<void>(done => (timer = setTimeout(done, until - Date.now())))
+
+    await Promise.race([Promise.all(pending), late])
+    clearTimeout(timer)
+    // The next call of a chain starts in between.
+    await new Promise<void>(done => setImmediate(done))
+  }
+}
+
 // Not `onmessage`, which a cell could set.
 self.addEventListener('message', async ({ data }: MessageEvent) => {
   if (data.type === 'result') {
@@ -114,15 +265,19 @@ self.addEventListener('message', async ({ data }: MessageEvent) => {
   }
 
   let ok = true
+  let error: string | undefined
 
   isRunning = true
+  thrown = 0
   try {
     await execute(data.code, `[cell ${data.id}]`)
-  } catch (error) {
+  } catch (cause) {
     ok = false
-    console.log(report(error))
+    error = nameOf(cause)
+    console.log(report(cause))
   }
+  if (!ok || thrown > 0) await drain()
   isRunning = false
   await new Promise<void>(resolve => process.stdout.write('', () => resolve()))
-  postMessage({ type: 'done', id: data.id, ok })
+  postMessage({ type: 'done', id: data.id, ok, error })
 })

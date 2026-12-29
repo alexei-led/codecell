@@ -9,6 +9,7 @@ One table of behaviours, a column per language. A scenario is a list of cells ru
 import atexit
 import json
 import os
+import select
 import shutil
 import subprocess
 import sys
@@ -37,6 +38,7 @@ assert "KILL_GRACE = 5 " in source
 code = compile(source.replace("KILL_GRACE = 5 ", "KILL_GRACE = 1 "), at, "exec")
 exec(code, {"__name__": "__main__", "__file__": at})
 """
+ARGV["system py"] = ["/usr/bin/python3", "-u", ARGV["py"][-1]]
 ARGV["py, short grace"] = [*ARGV["py"][:-1], "-c", SHORT_GRACE, ARGV["py"][-1]]
 HANG = 20  # seconds after which a silent kernel is killed, so a bug fails instead of hanging
 
@@ -61,6 +63,13 @@ def saved_to_a_file(_call):
 
 def echo(call):
     return {"text": call["tool"], "data": [call["tool"]]}
+
+
+def by_command(call):
+    """`bad` runs and fails, `no` is refused, any other runs."""
+    command = call["input"]["command"]
+    errors = {"bad": "Exit code 2\nboom", "no": "Permission to use Bash has been denied."}
+    return {"error": errors[command]} if command in errors else ran(call)
 
 
 def interrupt(_call):
@@ -461,6 +470,94 @@ SCENARIOS = {
             Cell("kept", "4\n"),
         ]
     },
+    "a failed command is a result with check=False, a refusal is not": {
+        "py": [
+            Cell("r = bash('bad', check=False)", "", reply=by_command),
+            Cell("r.ok, r.code, r, r.stdout", "(False, 2, 'boom', 'boom')\n"),
+            Cell("r = bash('ls', check=False); r.ok, r.code", "(True, 0)\n", reply=by_command),
+            Cell(
+                "r = bash('grep x f'); r.ok, r.code",
+                "(True, 1)\n",
+                reply=lambda _: {"text": "", "data": {"returnCodeInterpretation": "No matches found"}},
+            ),
+            Cell("bash('no', check=False)", ok=False, has=("ToolError", "denied"), reply=by_command),
+            Cell("bash('bad')", ok=False, has=("Exit code 2",), reply=by_command),
+        ],
+        "ts": [
+            Cell(
+                "const r = await bash('bad', { check: false }); [r.ok, r.code, String(r)].join()",
+                "false,2,boom\n",
+                reply=by_command,
+            ),
+            Cell("await bash('no', { check: false })", ok=False, has=("ToolError", "denied"), reply=by_command),
+        ],
+    },
+    "batch gives each command's result and prints what failed": {
+        "py": [
+            Cell(
+                "[(r.command, r.ok, r.code) for r in batch(['ls', 'bad', 'no'])]",
+                has=("2 of 3 failed: no (Bash: Permission", "; bad (exit 2)", "('bad', False, 2), ('no', False, None)"),
+                reply=by_command,
+            ),
+            Cell(
+                "[r.ok for r in batch(['bad', 'ls', 'ls'], stop_on_error=True, workers=1)]",
+                has=("[False, False, False]", "ls (skipped"),
+                reply=by_command,
+            ),
+        ],
+        "ts": [
+            Cell(
+                "(await batch(['ls', 'bad', 'no'])).map(r => `${r.command}:${r.code}`).join()",
+                has=("2 of 3 failed: no (Bash: Permission", "; bad (exit 2)", "ls:0,bad:2,no:null"),
+                reply=by_command,
+            ),
+            Cell(
+                "(await batch(['bad', 'ls'], { stopOnError: true, workers: 1 })).map(r => r.ok).join()",
+                has=("false,false", "ls (skipped"),
+                reply=by_command,
+            ),
+        ],
+    },
+    "a refusal is named however many commands failed": {
+        "py": [
+            Cell("x = batch(['bad'] * 7 + ['no'])", has=("failed: no (Bash:", "and 2 more"), reply=by_command),
+        ],
+        "ts": [
+            Cell("await batch([...Array(7).fill('bad'), 'no']); 1", has=("no (Bash:", "2 more"), reply=by_command),
+        ],
+    },
+    "one command as a string is one command": {
+        "py": [Cell("[r.command for r in batch('ls')]", "['ls']\n")],
+        "ts": [Cell("(await batch('ls')).map(r => r.command).join()", "ls\n")],
+    },
+    "a command that did not end did not pass": {
+        "py": [
+            Cell(
+                "r = batch(['make'])[0]; r.ok, r.code",
+                "batch: 1 of 1 failed: make (still running)\n(False, None)\n",
+                reply=lambda _: {"text": "moved", "data": {"backgroundTaskId": "b1"}},
+            )
+        ],
+        "ts": [
+            Cell(
+                "const r = await bash('make'); [r.ok, r.code].join()",
+                "false,\n",
+                reply=lambda _: {"text": "moved", "data": {"backgroundTaskId": "b1"}},
+            )
+        ],
+    },
+    "another tool's own ok and code stay": {
+        "py": [
+            Cell(
+                "r = tool('WebFetch'); r.code, r.ok",
+                "(404, False)\n",
+                reply=lambda _: {"text": "x", "data": {"code": 404, "ok": False}},
+            )
+        ]
+    },
+    "modules that cells often forget to import are there": {
+        "py": [Cell("json.dumps([bool(re.match('a', 'a')), os.sep, Path('a').name, glob.escape('x')])")]
+    },
     "code can exit": {
         "py": [Cell("exit()", ""), Cell("1 + 1", "2\n")],
         "ts": [
@@ -475,6 +572,56 @@ SCENARIOS = {
 def test_scenario(shared, language, cells):
     for cell in cells:
         shared(language).check(cell)
+
+
+def test_a_failed_call_in_typescript_does_not_cancel_the_ones_beside_it(project):
+    kernel = Kernel("ts", project)
+    # `b` starts only after `a`: a chain goes on too.
+    code = "await Promise.all([bash('bad'), (async () => { await bash('a'); await bash('b') })()])"
+    kernel.send({"type": "exec", "id": 1, "code": code, "timeout": 10})
+    first, second = (json.loads(kernel.process.stdout.readline()) for _ in range(2))
+    kernel.send({"type": "result", "id": first["id"], "error": "Exit code 1"})
+    # The cell's end would cancel `slow`, so it must not come yet.
+    assert not select.select([kernel.process.stdout], [], [], 0.5)[0]
+    kernel.send({"type": "result", "id": second["id"], "text": "done"})
+    third = json.loads(kernel.process.stdout.readline())
+    assert third["input"]["command"] == "b"
+    kernel.send({"type": "result", "id": third["id"], "text": "done"})
+    done = json.loads(kernel.process.stdout.readline())
+    assert (done["type"], done["ok"], done["error"]) == ("done", False, "ToolError: Bash")
+    kernel.close()
+
+
+def test_a_cell_does_not_wait_for_a_command_it_left_running(project):
+    kernel = Kernel("ts", project)
+    code = "await Promise.race([bash('serve'), Bun.sleep(100)]); 1"
+    kernel.send({"type": "exec", "id": 1, "code": code, "timeout": 10})
+    assert json.loads(kernel.process.stdout.readline())["type"] == "call"
+    assert json.loads(kernel.process.stdout.readline())["type"] == "done"
+    kernel.close()
+
+
+def test_the_report_runs_no_python_of_the_project(tmp_path):
+    fake = tmp_path / ".venv/bin/python3"
+    fake.parent.mkdir(parents=True)
+    fake.write_text(f"#!/bin/sh\ntouch {tmp_path}/ran\n")
+    fake.chmod(0o755)
+    (tmp_path / "script.py").write_text("print('report')")
+    root = Path(__file__).resolve().parent.parent
+    path = f"{fake.parent}{os.pathsep}{os.environ['PATH']}"
+    env = {**os.environ, "PATH": path, "VIRTUAL_ENV": str(tmp_path / ".venv")}
+    command = ["/bin/sh", str(root / "kernel/stats.sh"), str(tmp_path), str(tmp_path / "script.py")]
+    ran = subprocess.run(command, check=True, capture_output=True, text=True, env=env, cwd=tmp_path)
+    assert ran.stdout == "report\n"
+    assert not (tmp_path / "ran").exists()
+
+
+@pytest.mark.skipif(not Path("/usr/bin/python3").exists(), reason="no system Python")
+def test_the_interpreter_starts_on_the_system_python(project):
+    """On macOS that is 3.9, the oldest that a user can have."""
+    kernel = Kernel("system py", project)
+    kernel.check(Cell("[r.ok for r in batch(['ls'])]", "[True]\n"))
+    kernel.close()
 
 
 def test_a_time_limit_ends_code_that_blocks_python(project):

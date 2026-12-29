@@ -3,7 +3,7 @@ import { emptyTally, runTool, waitedMs } from '../hooks/bridge'
 import { suggestions } from '../hooks/command'
 import { problemWith, type Values } from '../hooks/options'
 import { parseProbe, rowsOf } from '../hooks/versions'
-import { fakeKernel, runCell } from './fake-kernel'
+import { fakeKernel, runCell, until } from './fake-kernel'
 
 const ask = (line: string) => {
   const token = /\S+$/.exec(line)?.[0] ?? ''
@@ -178,6 +178,78 @@ for (const [answer, held, args, writes] of [
     expect(questions.length).toBe(answer === 'none' ? 0 : 1)
     expect(text).toMatch(writes.length > 0 ? /✓ Saved/ : /Not saved/)
   })
+
+const REPORT = {
+  code: { calls: 40, ok: 38, outputChars: 900, totalMs: 1500, big: 1 },
+  bash: { calls: 10, ok: 10, outputChars: 2000, totalMs: 900, big: 3 },
+  ops: 120,
+  returned: 500_000,
+  printed: 40_000,
+  kept: 460_000,
+  days: [['2026-12-29', 40, 460_000]],
+  errors: [['NameError', 2]],
+  tools: [['Bash', 100, 400_000]],
+  parallelSavedMs: 4200,
+  waitMs: 100,
+  innerFailed: 1,
+  denied: 2,
+  timeouts: 0,
+  hints: 1,
+}
+
+test('the Stats tab draws each view of the report, and the command prints it', async ($, on) => {
+  const asked: string[][] = []
+
+  fakeConfig(on)
+  fakeKernel(on, 'Bash', { command: 'x' })
+  on('ui.status', () => ({ value: undefined }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('process.run', (_, e) => {
+    asked.push([...e.argv])
+    return {
+      value: {
+        exitCode: 0,
+        stdout: e.argv.includes('--json') ? JSON.stringify(REPORT) : 'Last 3 days',
+        stderr: '',
+        isStdoutTruncated: false,
+        isStderrTruncated: false,
+      },
+    }
+  })
+  mock.session(on)
+
+  expect((await command($, 'stats 3')).text).toBe('Last 3 days')
+  expect(asked.at(-1)?.slice(-4)).toEqual(['--days', '3', '--by', 'project'])
+
+  const pane = await $.ui.mount({
+    plugin: 'codecell',
+    component: 'Pane',
+    requestId: 'codecell',
+    surface: 'terminal',
+    props: {
+      title: 'Code',
+      isFocused: true,
+      bodyColumns: 64,
+      placement: 'dock',
+      scroll: { offset: 0, bodyRows: 40 },
+      view: {},
+    },
+  })
+  const shown = async () => JSON.stringify(await pane.drawn())
+
+  await pane.press({ key: 'tab-stats' })
+  await until(() => asked.at(-1)?.includes('--json') === true)
+  expect(await shown()).toMatch(/chars not printed/)
+  expect(await shown()).toMatch(/460k/)
+  await pane.press({ key: 'stats-errors' })
+  expect(await shown()).toMatch(/NameError/)
+  await pane.press({ key: 'stats-savings' })
+  expect(await shown()).toMatch(/TOOLS CALLED FROM CODE/)
+  await pane.press({ key: 'stats-period' })
+  await until(() => asked.at(-1)?.includes('3650') === true)
+  expect(asked.at(-1)).toContain('3650')
+  await pane.unmount()
+})
 
 test('the Settings tab saves what ‹ and › changed, and Runtimes says what is missing', async ($, on) => {
   const written = fakeConfig(on)

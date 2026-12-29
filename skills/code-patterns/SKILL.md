@@ -26,42 +26,53 @@ Change files from code with `tool("Edit")` or `tool("Write")`, not with `open()`
 3. In the next call, use the variables. Do not load the data again.
 4. Cut long values before you print: `print(x[:2000])`, `console.log(x.slice(0, 2000))`.
 
-Run independent tool calls in parallel. Each `bash()` or `tool()` call pays the rules and the hooks.
+## Parallel calls and failures
+
+Each `bash()` or `tool()` call pays the rules and the hooks, so run independent ones together. `batch()` runs commands, 8 at once, and returns a result for each, failed ones too. Each result is the output, with `.ok`, `.code` and `.command`.
+
+```python
+for r in batch(["make lint", "make test"]):
+    print(r.command, r.code, r[-2000:])
+```
+
+```ts
+for (const r of await batch(["make lint", "make test"]))
+  console.log(r.command, r.code, r.slice(-2000));
+```
+
+| Need                                        | Python                                 | TypeScript                               |
+| ------------------------------------------- | -------------------------------------- | ---------------------------------------- |
+| Partial success: each result, failed or not | `batch(cmds)`                          | `await batch(cmds)`                      |
+| No new command after a failure              | `batch(cmds, stop_on_error=True)`      | `await batch(cmds, {stopOnError: true})` |
+| One command that may fail                   | `bash(cmd, check=False)`               | `await bash(cmd, {check: false})`        |
+| Steps that depend on each other             | `bash()` in turn: the first one raises | the same with `await`                    |
+
+- In parallel: reads and checks. One at a time: edits, `git`, deploys, and anything that writes the same files.
+- What ran stays ran. For all or nothing, check everything that can fail first, then change.
+- Retry only what is safe twice, such as a read over the network. Never retry a write, a push or a refusal.
+- `.ok` is false and `.code` empty for a command that Claude Code moved to the background: it has not ended.
+- `check=False` covers an exit code only. A refusal raises `ToolError`; `batch()` reports it as `.ok` false with `.code` empty. After a refusal, do not get the same result with `open()` or `subprocess`.
+
+Other tools in parallel:
 
 ```python
 from concurrent.futures import ThreadPoolExecutor
 
 with ThreadPoolExecutor(8) as pool:
-    outs = list(pool.map(lambda f: bash(f"wc -l {f}"), files))
+    texts = list(pool.map(lambda p: tool("Read", file_path=p), paths))
 ```
 
 ```ts
-const outs = await Promise.all(files.map((f) => bash(`wc -l ${f}`)));
+const texts = await Promise.allSettled(
+  paths.map((file_path) => tool("Read", { file_path })),
+);
 ```
 
-Quote file names that come from data before you put them in a command: `shlex.quote(f)` in Python, `Bun.$.escape(f)` in TypeScript.
-
-A refused or failed call raises `ToolError`. Catch it where one failure must not stop the step. After a refusal, do not get the same result with `open()` or `subprocess`.
-
-```python
-try:
-    out = bash("make lint")
-except ToolError as e:
-    out = f"failed: {e}"
-```
-
-```ts
-let out: string;
-try {
-  out = await bash("make lint");
-} catch (e) {
-  out = `failed: ${e}`;
-}
-```
+`json`, `re`, `os`, `glob` and `Path` are imported in Python.
 
 Background job (`background: true`): put everything the job needs in its code, because it has no variables from your session. It returns at once, and a message brings the output. Do not poll. In a subagent, you can end your turn: the message wakes you, but your variables are gone then.
 
-Subagents from code: `tool("Agent", description=..., prompt=..., subagent_type=..., run_in_background=False)` returns the report. Run several with `ThreadPoolExecutor` or `Promise.all`. Without `run_in_background=False` it returns before there is a report.
+Subagents from code: `tool("Agent", description=..., prompt=..., subagent_type=..., run_in_background=False)` returns the report. Run several with `ThreadPoolExecutor` or `Promise.allSettled`. Without `run_in_background=False` it returns before there is a report.
 
 ## Traps
 

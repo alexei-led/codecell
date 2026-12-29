@@ -77,7 +77,7 @@ function shorten(size: number, name?: string) {
   return `${read(0, half)}\n... [${cut}] ...\n${read(size - half, half)}`
 }
 
-function finish(ok: boolean, end?: { note: string; stopped?: Stopped }) {
+function finish(ok: boolean, end?: { note: string; stopped?: Stopped }, error?: string) {
   if (!cell) return
 
   const { size } = fstatSync(captured)
@@ -95,6 +95,7 @@ function finish(ok: boolean, end?: { note: string; stopped?: Stopped }) {
     size,
     stopped: end?.stopped,
     lost: end !== undefined,
+    error,
   })
   cell = undefined
   waiting.clear()
@@ -126,7 +127,8 @@ function keepTempFolder() {
 }
 
 worker.onmessage = ({ data }) => {
-  if (data?.type === 'done' && data.id === cell?.id) return finish(data.ok)
+  if (data?.type === 'done' && data.id === cell?.id)
+    return finish(data.ok, undefined, data.error)
   if (data?.type !== 'call') return // a cell's own postMessage
   waiting.add(data.id)
   send(data)

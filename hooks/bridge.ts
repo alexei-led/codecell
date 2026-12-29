@@ -32,6 +32,11 @@ export type Tally = {
   ms: number
   /** Calls under way, when the first began, and the time such spells came to. */
   pending: number
+  /** The most under way at once. */
+  peak: number
+  /** Calls that failed or were refused, and returned characters by tool. */
+  failed: number
+  charsBy: Record<string, number>
   since: number
   waitedMs: number
   last?: string
@@ -49,6 +54,9 @@ export const emptyTally = (): Tally => ({
   chars: 0,
   ms: 0,
   pending: 0,
+  peak: 0,
+  failed: 0,
+  charsBy: {},
   since: 0,
   waitedMs: 0,
   edited: new Map(),
@@ -105,6 +113,7 @@ export async function runTool(
   // Before the call: one that Esc cuts can have run, and still ends as refused.
   if (tool === 'Bash' && input.dangerouslyDisableSandbox === true) tally.unsandboxed++
   if (tally.pending++ === 0) tally.since = startedAt
+  tally.peak = Math.max(tally.peak, tally.pending)
 
   // A hook's refusal rejects. A rule's or the user's resolves.
   const ran = await $.agent
@@ -116,12 +125,14 @@ export async function runTool(
   tally.ms += endedAt - startedAt
   if (--tally.pending === 0) tally.waitedMs += endedAt - tally.since
   if (ran.deny !== undefined) {
+    tally.failed++
     if (!signal.aborted) tally.refused = brief(tool, input)
     return { error: await explain($, ran.deny) }
   }
   // Not a refused one: its name can be any text, and these go to the usage records.
   tally.calls[tool] = (tally.calls[tool] ?? 0) + 1
   if (ran.isError) {
+    tally.failed++
     // Code that searches such an output finds a part and takes it for all of it.
     if (
       tool === 'Bash' &&
@@ -153,6 +164,9 @@ export async function runTool(
 
   if (unsavedOutputNote) tally.cut.add(brief(tool, input))
 
-  tally.chars += persistedOutputSize ?? ran.text?.length ?? 0
+  const size = persistedOutputSize ?? ran.text?.length ?? 0
+
+  tally.chars += size
+  tally.charsBy[tool] = (tally.charsBy[tool] ?? 0) + size
   return { text: ran.text, data: ran.result, saved }
 }

@@ -11,7 +11,7 @@ import { keep, publish, setRunning } from './live'
 import { acquire, drop, keyOf, LANGUAGES, takeLost } from './pool'
 import { titleOf } from './text'
 import { TOOL } from './tool'
-import { inner, outcomeOf, record, save, type Usage } from './usage'
+import { errorKind, inner, outcomeOf, record, save, type Usage } from './usage'
 
 type CallHook = Parameters<MatchedHook<'tool.call', { tool: typeof TOOL }>>
 type RunHook = Parameters<MatchedHook<'tool.run', { tool: typeof TOOL }>>
@@ -214,8 +214,11 @@ export async function runCode(
       publish($),
     ])
 
+    const outcome = outcomeOf(done, kernel)
+
     Object.assign(run.usage, {
-      outcome: outcomeOf(done, kernel),
+      outcome,
+      errorKind: outcome === 'error' ? errorKind(done?.error) : undefined,
       printedBytes: done?.size,
       isSandboxed: kernel.sandbox !== undefined,
     })

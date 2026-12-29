@@ -7,7 +7,7 @@ import { closeKernel, describe, lastWords, openKernel } from './kernel'
 import { keep, publish } from './live'
 import { clock, ENDINGS } from './text'
 import { TOOL } from './tool'
-import { inner, outcomeOf, record, save, type Usage } from './usage'
+import { errorKind, inner, outcomeOf, record, save, type Usage } from './usage'
 
 // The main conversation's turn. A job's message goes into one that runs, and after
 // an Esc the engine takes no message until the user's next prompt.
@@ -108,6 +108,7 @@ async function finishJob(
     totalMs: runMs,
     ...usage,
     outcome,
+    errorKind: outcome === 'error' ? errorKind(done?.error) : undefined,
     outputChars: output.length,
     printedBytes: done?.size,
     runMs,

@@ -20,13 +20,16 @@ import {
   type Screen,
   settings,
 } from './screens'
+import { loadStats, nextPeriod, readStats, statsScreen } from './stats'
 import { check, getManifest, readRuntimes } from './versions'
 
 export const PANE = 'codecell'
+const isOurs = ({ id }: { id: string }) => id === PANE
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'home', label: 'Home' },
   { id: 'calls', label: 'Calls' },
+  { id: 'stats', label: 'Stats' },
   { id: 'runtimes', label: 'Runtimes' },
   { id: 'settings', label: 'Settings' },
 ]
@@ -34,6 +37,7 @@ const TABS: { id: Tab; label: string }[] = [
 const FOOTERS: Record<Tab, string> = {
   home: 'j k move · enter open · ← → tabs · ? keys · esc close',
   calls: 'j k move · enter open · ← → tabs · esc close',
+  stats: 'o e s views · p period · v read again · ← → tabs · esc close',
   runtimes: 'v check again · ← → tabs · ? keys · esc close',
   settings: 'j k row · - + change · s save · z revert',
 }
@@ -69,10 +73,15 @@ export async function restorePane($: EngineInterface, options: PluginOptions) {
   )
 
   await setPane($, { ...state, draft: Object.fromEntries(unsaved) })
+  // Only for a pane that shows: a closed one reads nothing.
+  if (state.tab === 'stats' && (await $.ui.panes().catch(() => [])).some(isOurs))
+    void loadStats($)
 }
 
 /** Another tab, or another view of one. The unsaved options stay. */
 function go($: EngineInterface, state: Omit<PaneState, 'draft'>) {
+  // Read on the way in. A change of view draws what was read.
+  if (state.tab === 'stats' && pane.tab !== 'stats') void loadStats($)
   return setPane($, { ...state, draft: pane.draft })
 }
 
@@ -85,7 +94,7 @@ export async function openPane($: EngineInterface, tab?: Tab) {
     title: 'Code',
     focus: true,
     closeOnEscape: true,
-    rows: 22,
+    rows: 26,
     columns: 64,
   })
 }
@@ -116,6 +125,10 @@ export function pressKey($: EngineInterface, key: string): boolean {
     if (next) void $.ui.focus({ requestId: PANE, key: next })
     return true
   }
+  if (key === 'v' && tab === 'stats' && !isHelp) {
+    void loadStats($)
+    return true
+  }
   if (adjust && !callId && !isHelp && ['-', '+', '='].includes(key)) {
     if (focused?.startsWith('row-')) void adjust(focused.slice(4), key === '-' ? -1 : 1)
     return true
@@ -135,7 +148,8 @@ export async function drawPane(
   const runtimes = await readRuntimes($)
   const root = await $.session.root()
   const state = await read($, shown)
-  const { isHelp, callId, draft = {} } = state
+  const stats = await readStats($)
+  const { isHelp, callId, draft = {}, statsView = 'overview' } = state
   const tab = TABS.some(({ id }) => id === state.tab) ? state.tab : 'home'
   const manifest = await getManifest($)
   const width = Math.max(24, e.props.bodyColumns)
@@ -181,7 +195,12 @@ export async function drawPane(
         ? runtimesScreen($, screen)
         : tab === 'settings'
           ? settings($, screen)
-          : home($, screen)
+          : tab === 'stats'
+            ? statsScreen(screen, stats, statsView, {
+                view: id => go($, { tab, statsView: id }),
+                period: () => loadStats($, nextPeriod(stats.days)),
+              })
+            : home($, screen)
   const one = callId ? view.recent.find(({ id }) => id === callId) : undefined
   const body = isHelp ? help(screen) : one ? oneCall($, screen, one) : drawTab()
   const status = view.problem
@@ -191,7 +210,8 @@ export async function drawPane(
       : view.idle.length > 0
         ? { text: '○ idle', color: 'success' }
         : { text: '○ not started', color: 'inactive' }
-  const isWide = width >= 62
+  // Below this the numbers do not fit beside five tabs.
+  const isWide = width >= 74
 
   return (
     <Box flexDirection="column">

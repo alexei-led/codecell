@@ -11,7 +11,7 @@
 | ---------------------- | -------------------------------------- | ------------------------------------------------------------------------ |
 | Mod                    | `hooks/register.tsx`, `code.ts`        | Adds the tool, takes each call through the check, starts the interpreter |
 | Bridge                 | `hooks/bridge.ts`                      | Runs a tool call from the code with `$.agent.call`                       |
-| Pane                   | `hooks/pane.tsx`, `screens.tsx`        | The four tabs and their keys                                             |
+| Pane                   | `hooks/pane.tsx`, `screens.tsx`        | The five tabs and their keys                                             |
 | Versions               | `hooks/versions.ts`, `kernel/probe.sh` | The versions in the pane, read without running the project               |
 | Command                | `hooks/command.ts`                     | `/codecell`, its words and their typeahead                               |
 | Python interpreter     | `kernel/python.py`                     | Runs the code, captures output, watches the time limit                   |

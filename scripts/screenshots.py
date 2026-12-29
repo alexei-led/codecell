@@ -187,7 +187,8 @@ def capture():
             "second call. Then answer in one short sentence.",
             r"chars stayed in the code",
         )
-        s.click(r"▸ show code")
+        if "▸ show code" in s.text():  # open already with verbose on
+            s.click(r"▸ show code")
         s.snapshot("call")
         s.turn(
             "In one Code call with language ts: read logs/api.log with await tool('Read', {file_path}) and "
@@ -211,10 +212,11 @@ def capture():
         s.snapshot("pane")
         # The tour of the pane: the same frame as Home, then each other tab.
         s.snapshot("tour-1")
-        for n, (key, shows) in enumerate([("2", r"│ Calls "), ("3", r"│ Tools "), ("4", r"Time limits")]):
+        # Not Stats, which would show the numbers of this machine's records.
+        for n, (key, shows) in enumerate([("2", r"│ Calls "), ("4", r"│ Tools "), ("5", r"Time limits")]):
             os.write(s.fd, key.encode())
             s.wait(shows)
-            s.snapshot("runtimes" if key == "3" else "settings" if key == "4" else "calls")
+            s.snapshot("runtimes" if key == "4" else "settings" if key == "5" else "calls")
             s.snapshot(f"tour-{n + 2}")
         os.write(s.fd, b"1")
         s.pump(2)

@@ -30,6 +30,7 @@ Before you decide, know this:
 ## The pane and the command
 
 - Opening the pane runs `uv`, `bun` and `python3` with `--version`, with no prompt. It skips a program that is inside the project or the active virtual environment, and it does not run a `python` or `bun` command that you set.
+- The Stats tab and `/codecell stats` run a report of the mod with `python3`, with no prompt. It skips a Python in the project or the active virtual environment, starts from `/` and loads no installed packages. It reads only the usage records.
 - `/codecell set` and the Settings tab write your options. They ask first when that loses variables, and always for `python` and `bun`, which name programs. Those two are taken only at the prompt of the session or in the pane in your terminal.
 
 ## Sandbox

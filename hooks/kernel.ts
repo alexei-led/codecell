@@ -48,6 +48,8 @@ export type Done = {
   stopped?: 'timeout' | 'interrupted' | null
   /** The variables are gone, and the kernel is of no more use. */
   lost?: boolean
+  /** The class of the error that ended the code. */
+  error?: string | null
 }
 
 type Ready = {

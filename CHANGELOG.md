@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.0 (2026-12-29)
+
+- `batch(commands)` runs commands in parallel and returns a result for each, failed ones too. It can start no more after a failure. `bash(command, check=False)` returns a command that exited with another code than 0, where it raised `ToolError`.
+- When a call in a TypeScript cell fails, the cell waits for its other calls. Before, one failure in `Promise.all` cancelled the commands beside it.
+- Python has `json`, `re`, `os`, `glob` and `Path` imported.
+- A Stats tab in the pane and `/codecell stats` show calls, errors and savings over 24 hours, 7 days or all records. Runtimes and Settings are now tabs 4 and 5.
+- Usage records also have the version, the project's folder name, the class of an error, failed and parallel inner calls, and returned characters by tool.
+- A Bash output over 10,000 characters gets a hint to print only the needed part from `Code`, unless `steer` is `off`.
+- Agents of a workflow no longer see `Code`. Claude Code lets no mod run tools under them, so each call was refused. They use Bash.
+
 ## 0.5.6 (2026-12-29)
 
 - In auto mode, `DO_NOT_TRACK` stops Claude Code from checking `Code` calls, and without a gateway so do `DISABLE_TELEMETRY` and `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`. Claude Code then asked about each call without saying why. The mod now shows the cause and the fix. [Troubleshooting](docs/install.md#auto-mode-asks-about-every-code-call).
