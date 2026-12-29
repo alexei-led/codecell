@@ -1,4 +1,5 @@
 import type { Register } from 'claude-code'
+import { autoModeNotice } from './automode'
 import { dropJobs, reportLost, setTurn } from './background'
 import { drawBand } from './band'
 import { steerBash } from './bash'
@@ -14,6 +15,7 @@ import {
   forget,
   publish,
   restore,
+  setNotice,
   setRunning,
   setSandbox,
   stopClock,
@@ -87,8 +89,17 @@ export const register: Register = (on, options) => {
     await restorePane($, options)
     await readVerbose($)
     setSandbox((await readSandbox($)) !== undefined)
+    setNotice(await autoModeNotice($))
     await publish($)
     return next(e)
+  })
+
+  on('state.set', { plugin: 'engine', key: 'mode' }, async ($, e, next) => {
+    const set = await next(e)
+
+    setNotice(await autoModeNotice($, String(e.value)))
+    await publish($)
+    return set
   })
 
   on('command.run', { command: NAME }, ($, e) => runCommand($, e, options))

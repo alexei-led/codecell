@@ -53,6 +53,42 @@ test("a hook's refusal of the model's call holds", async ($, on) => {
   expect(isRun).toBe(false)
 })
 
+// DO_NOT_TRACK stops the check everywhere, DISABLE_TELEMETRY not behind a gateway.
+for (const [variables, named] of [
+  [{ DO_NOT_TRACK: '1', ANTHROPIC_BASE_URL: 'http://gw' }, 'DO_NOT_TRACK'],
+  [{ DISABLE_TELEMETRY: '1' }, 'DISABLE_TELEMETRY'],
+  [{ DISABLE_TELEMETRY: '1', ANTHROPIC_BASE_URL: 'http://gw' }, undefined],
+  [{ DO_NOT_TRACK: '0' }, undefined],
+] as const)
+  test(`auto mode with ${JSON.stringify(variables)} warns of ${named}`, async ($, on) => {
+    const pinned: (string | undefined)[] = []
+    const why = new RegExp(`while ${named} is set`)
+
+    fakeKernel(on, 'Bash', {})
+    mock.env(on, variables)
+    on('command.register', () => ({ value: { command: 'codecell' } }))
+    on('state.get', { plugin: 'engine', key: 'mode' }, () => ({
+      value: { value: 'auto', version: 1 },
+    }))
+    on('ui.status', (_, e) => {
+      pinned.push(e.text)
+      return { value: undefined }
+    })
+    on('agent.call', () => ({ deny: "auto mode's safety check cannot judge this" }))
+
+    await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+    const { deny } = await $.tool.call({ tool: 'Code', tool_use_id: 't1', code: '1' })
+
+    if (named === undefined) {
+      expect(pinned).toEqual([])
+      expect(deny).not.toMatch(/Likely cause/)
+    } else {
+      expect(pinned).toEqual([expect.stringMatching(why)])
+      expect(deny).toMatch(why)
+    }
+  })
+
 test('the code gets the file with the whole of a long output', async ($, on) => {
   fakeKernel(on, 'Bash', { command: 'cat big.log' })
   on('agent.call', () => ({

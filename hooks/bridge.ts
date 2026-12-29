@@ -1,4 +1,5 @@
 import type { EngineInterface } from 'claude-code'
+import { explain } from './automode'
 import { listJobs, stopJob } from './jobs'
 import { describe, type ToolRequest } from './kernel'
 import { lineOf } from './text'
@@ -116,7 +117,7 @@ export async function runTool(
   if (--tally.pending === 0) tally.waitedMs += endedAt - tally.since
   if (ran.deny !== undefined) {
     if (!signal.aborted) tally.refused = brief(tool, input)
-    return { error: ran.deny }
+    return { error: await explain($, ran.deny) }
   }
   // Not a refused one: its name can be any text, and these go to the usage records.
   tally.calls[tool] = (tally.calls[tool] ?? 0) + 1

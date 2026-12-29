@@ -57,6 +57,8 @@ let isSandboxed = true
 let running: Running | undefined
 let problem: View['problem']
 let pinned: string | undefined
+// What is wrong with the session itself. It outlasts a problem and a /clear.
+let notice: string | undefined
 let isCollapsed = false
 let active: { text: string; at: number } | undefined
 let timer: Timer | undefined
@@ -136,7 +138,7 @@ export async function publish($: EngineInterface) {
   if (!text) shown.ended = active?.text
 
   // The row is out of sight while the user has the band collapsed.
-  const pin = isCollapsed ? problem?.text : undefined
+  const pin = notice ?? (isCollapsed ? problem?.text : undefined)
 
   if (pin !== pinned) $.ui.status(pin)
   pinned = pin
@@ -179,6 +181,10 @@ export function setCollapsed(isBandCollapsed: boolean) {
 
 export function setRunning(cell: Running | undefined) {
   running = cell
+}
+
+export function setNotice(text: string | undefined) {
+  notice = text
 }
 
 export function clearProblem() {

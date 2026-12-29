@@ -1,5 +1,6 @@
 import type { MatchedHook, PluginOptions } from 'claude-code'
 import type { Language } from '../types'
+import { explain } from './automode'
 import { startJob } from './background'
 import { cutNote, emptyTally, type Tally } from './bridge'
 import { runCell } from './cell'
@@ -130,7 +131,7 @@ export async function callCode($: CallHook[0], e: CallHook[1], next: CallHook[2]
   if (!next.signal.aborted) await publish($)
   await save($)
 
-  if (ran.deny !== undefined) return { deny: ran.deny }
+  if (ran.deny !== undefined) return { deny: await explain($, ran.deny) }
   if (ran.isError) return { deny: text || 'the call failed' }
   return { result: ran.result, context: ran.context }
 }
