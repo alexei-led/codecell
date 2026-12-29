@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 (2026-12-29)
 
 - `batch(commands)` runs commands in parallel and returns a result for each, failed ones too. It can start no more after a failure. `bash(command, check=False)` returns a command that exited with another code than 0, where it raised `ToolError`.
 - When a call in a TypeScript cell fails, the cell waits for its other calls. Before, one failure in `Promise.all` cancelled the commands beside it.
