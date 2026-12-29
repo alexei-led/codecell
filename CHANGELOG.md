@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.1 (2026-12-29)
+
+The first published 0.6 release. 0.6.0 was tagged but never published, so this one brings all of 0.6.0 below too.
+
+- A TypeScript cell in which a call failed waits until its other calls have read a long output and a `batch()` has printed its failures. After an error of the code itself it no longer waits.
+- The Stats tab and `/codecell stats` never let uv try a Python of the project or of the active virtual environment.
+- The model is told of a refused call that its code did not show.
+- `batch()` runs every command whatever `workers` is. In TypeScript, `NaN` ran none.
+- An error object with a name that is no string no longer loses the cell's output.
+- The statistics count the full size of a long Bash output, the output of failed commands, and each hint once.
+
 ## 0.6.0 (2026-12-29)
 
 - `batch(commands)` runs commands in parallel and returns a result for each, failed ones too. It can start no more after a failure. `bash(command, check=False)` returns a command that exited with another code than 0, where it raised `ToolError`.

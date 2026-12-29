@@ -1,4 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
+import { emptyTally, refusedNote } from '../hooks/bridge'
 import { settle } from '../hooks/kernel'
 import { readLimits } from '../hooks/limits'
 import { findRuntimes } from '../hooks/runtimes'
@@ -30,7 +31,8 @@ test("a call from Python is the agent's own, and a refusal holds", async ($, on)
     return { result: {} }
   })
 
-  expect((await runCell($, { agentId: 'a1' })).result).toBe('Bash(forbidden)')
+  // The fake kernel prints no tool name before it, so the note about it follows.
+  expect((await runCell($, { agentId: 'a1' })).result).toMatch(/^Bash\(forbidden\)/)
   // As that subagent, so its rules hold.
   expect(asked).toMatchObject([
     { tool: 'Bash', input: { command: 'forbidden' }, agentId: 'a1' },
@@ -253,6 +255,25 @@ test('the record names the error from a fixed list', () => {
 
   for (const [name, kind] of Object.entries(cases))
     expect([name, errorKind(name)]).toEqual([name, kind])
+  // An error can have any value as its name. A throw here would lose the output.
+  for (const odd of [17, null, undefined, {}]) expect(errorKind(odd)).toBe('other')
+})
+
+// Promise.all keeps only the first error, so the code may never have seen this one.
+test('a refusal that the output does not show is told to the model', () => {
+  const why = 'Bash: Permission for this action was denied by the classifier'
+  const tally = {
+    ...emptyTally(),
+    refusals: [
+      { what: 'Bash rm', why },
+      { what: 'Bash git', why },
+    ],
+  }
+
+  expect(refusedNote(tally, 'ToolError: Bash: Exit code 1')).toMatch(/Bash rm, Bash git/)
+  // One line stands for one of the two, and does not say for which.
+  expect(refusedNote(tally, `ToolError: ${why}`)).toMatch(/Bash rm, Bash git/)
+  expect(refusedNote(tally, `${why}\n${why}`)).toBe('')
 })
 
 // Said at the first long output and then at every fifth, as each hint costs context.
@@ -274,7 +295,15 @@ test('a long Bash output gets a hint, and the record says so', async ($, on) => 
   hinted.push((await $.tool.call(plain)).context !== undefined)
 
   expect(hinted).toEqual([true, false, false, false, false, true, false])
-  expect(JSON.parse(saved[0]!).advice).toBe('big-output')
+  const records = saved.map(line => JSON.parse(line))
+
+  // Each long output is marked, and those with a hint apart.
+  expect(records.map(({ advice }) => advice === 'big-output')).toEqual([
+    ...Array(6).fill(true),
+    false,
+  ])
+  expect(records.map(({ isHinted }) => isHinted)).toEqual(hinted)
+  expect(records[0].fullChars).toBe(10_001)
 })
 
 // Without the flag the engine runs an added tool unasked. A project's settings can

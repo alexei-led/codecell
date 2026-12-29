@@ -8,13 +8,17 @@ const transpiler = new Bun.Transpiler({ loader: 'ts', replMode: true } as object
 const sources = new Map<string, string[]>()
 const calls = new Map<number, (reply: Reply) => void>()
 let callId = 0
-// Calls under way. A cell ends after them: its end cancels what still runs.
+// Calls and batches under way. A cell in which a call failed ends after them.
 const pending = new Set<Promise<void>>()
 // Errors of the cell's calls that its code got as errors.
 let thrown = 0
 // The most that a failed cell waits for its other calls.
 const DRAIN_MS = 600_000
+// How long it then waits for the next call of a chain, which can read a file first.
+const QUIET_MS = 50
 let isRunning = false
+// Counts the cells, so that a batch that one left behind knows it is over.
+let cell = 0
 
 type Reply = {
   text?: string
@@ -28,35 +32,58 @@ class ToolError extends Error {
   override name = 'ToolError'
 }
 
-/** Calls a Claude Code tool under the session's permission rules. */
-async function tool(name: string, input: Record<string, unknown> = {}) {
-  if (!isRunning) throw new ToolError('tools can only be called while a cell is running')
-
-  const id = ++callId
-  const call = { type: 'call', id, tool: name, input: JSON.parse(JSON.stringify(input)) }
-  const answered = new Promise<Reply>(resolve => {
-    calls.set(id, resolve)
-    postMessage(call)
-  })
-  // Its own promise: a handler on the caller's would hide a failure nobody awaited.
-  const over = answered.then(() => {
-    pending.delete(over)
-  })
+/** Keeps the cell from ending until the returned function is called. */
+function hold() {
+  let done = () => {}
+  const over = new Promise<void>(resolve => (done = resolve))
 
   pending.add(over)
-  const reply = await answered
-
-  if (reply.error != null) {
-    thrown++
-    throw new ToolError(`${name}: ${reply.error}`)
+  return () => {
+    pending.delete(over)
+    done()
   }
-  const text = reply.saved ? await Bun.file(reply.saved).text() : (reply.text ?? '')
+}
 
-  // It came cut, as the text did.
-  if (reply.saved && reply.data?.stdout !== undefined) reply.data.stdout = text
+/** Calls a Claude Code tool under the session's permission rules. */
+async function tool(name: string, input: Record<string, unknown> = {}) {
+  const id = ++callId
+  const call = { type: 'call', id, tool: name, input: JSON.parse(JSON.stringify(input)) }
 
-  // Reads as the tool's text; `.data` is its structured result.
-  return Object.assign(new String(text), { data: reply.data })
+  if (!isRunning) {
+    thrown++
+    throw new ToolError('tools can only be called while a cell is running')
+  }
+
+  // Until the text is read too: only then can the caller go on.
+  const release = hold()
+
+  try {
+    const reply = await new Promise<Reply>(resolve => {
+      calls.set(id, resolve)
+      postMessage(call)
+    })
+
+    if (reply.error != null) {
+      thrown++
+      throw new ToolError(`${name}: ${reply.error}`)
+    }
+    const text = reply.saved
+      ? await Bun.file(reply.saved)
+          .text()
+          .catch(error => {
+            thrown++
+            throw new ToolError(`${name}: cannot read the saved output: ${error}`)
+          })
+      : (reply.text ?? '')
+
+    // It came cut, as the text did.
+    if (reply.saved && reply.data?.stdout !== undefined) reply.data.stdout = text
+
+    // Reads as the tool's text; `.data` is its structured result.
+    return Object.assign(new String(text), { data: reply.data })
+  } finally {
+    release()
+  }
 }
 
 type Result = string & {
@@ -121,17 +148,23 @@ async function bash(command: string, input: Record<string, unknown> = {}) {
  */
 async function batch(
   commands: string | string[],
-  { stopOnError = false, workers = 8, ...input }: Record<string, unknown> = {},
+  {
+    stopOnError = false,
+    workers = 8,
+    ...input
+  }: { stopOnError?: boolean; workers?: number } & Record<string, unknown> = {},
 ) {
   // One string would run each of its characters.
   const list = typeof commands === 'string' ? [commands] : [...commands]
   const results: Result[] = []
   const refused = new Set<Result>()
+  const own = cell
+  const isOver = () => !isRunning || cell !== own
   let next = 0
   let isFailed = false
 
   async function work() {
-    while (next < list.length) {
+    while (next < list.length && !isOver()) {
       const at = next++
       const command = list[at]!
       let result: Result
@@ -152,23 +185,39 @@ async function batch(
     }
   }
 
-  await Promise.all(Array.from({ length: Math.max(1, Number(workers)) }, work))
+  // Until the line about failures is printed.
+  const release = hold()
 
-  // Printed, so that a failure shows also when the code does not look. Refusals
-  // come first and are all named.
-  const bad = results.filter(({ ok }) => !ok)
+  try {
+    // NaN would start none.
+    const count = Math.max(1, Math.min(list.length, Math.floor(Number(workers)) || 8))
 
-  if (bad.length > 0) {
-    const named = [
-      ...bad.filter(r => refused.has(r)),
-      ...bad.filter(r => !refused.has(r)).slice(0, 5),
-    ]
-    const more = bad.length > named.length ? ` and ${bad.length - named.length} more` : ''
-    const why = named.map(r => `${r.command?.slice(0, 60)} (${r.why})`).join('; ')
-
-    console.log(`batch: ${bad.length} of ${results.length} failed: ${why}${more}`)
+    await Promise.all(Array.from({ length: count }, work))
+    // Its line would show in the output of the next cell.
+    if (!isOver()) printFailures(results, refused)
+  } finally {
+    release()
   }
   return results
+}
+
+/**
+ * Prints what failed, so that it shows also when the code does not look. Refusals come
+ * first and are all named.
+ */
+function printFailures(results: Result[], refused: Set<Result>) {
+  const bad = results.filter(({ ok }) => !ok)
+
+  if (bad.length === 0) return
+
+  const named = [
+    ...bad.filter(r => refused.has(r)),
+    ...bad.filter(r => !refused.has(r)).slice(0, 5),
+  ]
+  const more = bad.length > named.length ? ` and ${bad.length - named.length} more` : ''
+  const why = named.map(r => `${r.command?.slice(0, 60)} (${r.why})`).join('; ')
+
+  console.log(`batch: ${bad.length} of ${results.length} failed: ${why}${more}`)
 }
 const jobs = async () => (await tool('@jobs')).data
 const stop = async (id: string) => String(await tool('@stop', { id }))
@@ -235,7 +284,7 @@ function nameOf(error: unknown) {
   if (!(error instanceof Error)) return undefined
   return error instanceof ToolError
     ? `ToolError: ${error.message.split(':')[0]}`
-    : error.name
+    : String(error.name)
 }
 
 /**
@@ -245,15 +294,14 @@ function nameOf(error: unknown) {
 async function drain() {
   const until = Date.now() + DRAIN_MS
 
-  while (pending.size > 0 && Date.now() < until) {
+  do {
     let timer: ReturnType<typeof setTimeout> | undefined
     const late = new Promise<void>(done => (timer = setTimeout(done, until - Date.now())))
 
     await Promise.race([Promise.all(pending), late])
     clearTimeout(timer)
-    // The next call of a chain starts in between.
-    await new Promise<void>(done => setImmediate(done))
-  }
+    await Bun.sleep(QUIET_MS)
+  } while (pending.size > 0 && Date.now() < until)
 }
 
 // Not `onmessage`, which a cell could set.
@@ -268,6 +316,7 @@ self.addEventListener('message', async ({ data }: MessageEvent) => {
   let error: string | undefined
 
   isRunning = true
+  cell++
   thrown = 0
   try {
     await execute(data.code, `[cell ${data.id}]`)
@@ -276,7 +325,7 @@ self.addEventListener('message', async ({ data }: MessageEvent) => {
     error = nameOf(cause)
     console.log(report(cause))
   }
-  if (!ok || thrown > 0) await drain()
+  if (thrown > 0) await drain()
   isRunning = false
   await new Promise<void>(resolve => process.stdout.write('', () => resolve()))
   postMessage({ type: 'done', id: data.id, ok, error })

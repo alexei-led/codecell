@@ -9,6 +9,7 @@ One table of behaviours, a column per language. A scenario is a list of cells ru
 import atexit
 import json
 import os
+import re
 import select
 import shutil
 import subprocess
@@ -17,6 +18,7 @@ import threading
 import time
 import venv
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -530,6 +532,16 @@ SCENARIOS = {
         "py": [Cell("[r.command for r in batch('ls')]", "['ls']\n")],
         "ts": [Cell("(await batch('ls')).map(r => r.command).join()", "ls\n")],
     },
+    "any number of workers runs every command": {
+        "py": [Cell("[len(batch(['a', 'b'], workers=n)) for n in (0, 99, float('inf'))]", "[2, 2, 2]\n")],
+        "ts": [
+            Cell(
+                "const ran = []; for (const workers of [NaN, 0, Infinity])\n"
+                "  ran.push((await batch(['a', 'b'], { workers })).length)\nran.join()",
+                "2,2,2\n",
+            )
+        ],
+    },
     "a command that did not end did not pass": {
         "py": [
             Cell(
@@ -601,19 +613,125 @@ def test_a_cell_does_not_wait_for_a_command_it_left_running(project):
     kernel.close()
 
 
-def test_the_report_runs_no_python_of_the_project(tmp_path):
-    fake = tmp_path / ".venv/bin/python3"
-    fake.parent.mkdir(parents=True)
-    fake.write_text(f"#!/bin/sh\ntouch {tmp_path}/ran\n")
-    fake.chmod(0o755)
-    (tmp_path / "script.py").write_text("print('report')")
-    root = Path(__file__).resolve().parent.parent
-    path = f"{fake.parent}{os.pathsep}{os.environ['PATH']}"
-    env = {**os.environ, "PATH": path, "VIRTUAL_ENV": str(tmp_path / ".venv")}
-    command = ["/bin/sh", str(root / "kernel/stats.sh"), str(tmp_path), str(tmp_path / "script.py")]
-    ran = subprocess.run(command, check=True, capture_output=True, text=True, env=env, cwd=tmp_path)
-    assert ran.stdout == "report\n"
+@pytest.mark.parametrize(
+    ("venv", "active", "tools"),
+    [
+        ("project/.venv", False, ("python3",)),
+        ("elsewhere/venv", True, ("python3",)),
+        # Without another python3, uv looks for one, and must not try the environment's.
+        ("elsewhere/venv", True, ("uv",)),
+    ],
+)
+def test_the_report_runs_no_python_of_the_project(tmp_path, venv, active, tools):
+    project, folder = tmp_path / "project", tmp_path / venv / "bin"
+    project.mkdir()
+    folder.mkdir(parents=True)
+    (folder.parent / "pyvenv.cfg").write_text("home = /usr/bin\n")
+    for name in ("python3", "python"):
+        (folder / name).write_text(f"#!/bin/sh\n: > {tmp_path}/ran\nexit 1\n")
+        (folder / name).chmod(0o755)
+    path = tmp_path / "path"
+    path.mkdir()
+    for name in tools:
+        (path / name).symlink_to(shutil.which(name) if name == "uv" else sys.executable)
+    script = tmp_path / "script.py"
+    script.write_text("print('report')")
+    env = {"HOME": os.environ["HOME"], "PATH": f"{folder}{os.pathsep}{path}", "UV_NO_CACHE": "1"}
+    env |= {"VIRTUAL_ENV": str(folder.parent)} if active else {}
+    guard = Path(__file__).resolve().parent.parent / "kernel/stats.sh"
+    command = ["/bin/sh", str(guard), str(project), str(script)]
+    ran = subprocess.run(command, capture_output=True, text=True, env=env, cwd=project)
     assert not (tmp_path / "ran").exists()
+    # uv may have no Python of its own here. Then the script says so.
+    assert ran.stdout == "report\n" or (tools == ("uv",) and "No python3 outside" in ran.stderr)
+
+
+def test_the_report_counts_what_the_records_hold(tmp_path):
+    at = datetime.now(timezone.utc).isoformat()
+    code = {"at": at, "tool": "Code", "session": "s", "outcome": "ok", "codeChars": 1, "totalMs": 5}
+    bash = {**code, "tool": "Bash"}
+    records = [
+        {**code, "outputChars": 10, "innerChars": 110, "innerCalls": {"Bash": 2}, "innerCharsByTool": {"Bash": 110}},
+        {**code, "outputChars": 1, "outcome": "error", "errorKind": "NameError", "innerFailed": 1},
+        {**bash, "outputChars": 2_000, "fullChars": 90_000, "advice": "big-output", "isHinted": True},
+        {**bash, "outputChars": 5, "advice": "use-python", "isHinted": False},
+        {**code, "at": "2000-01-01T00:00:00Z", "outputChars": 1},
+    ]
+    folder = tmp_path / "codecell-test"
+    folder.mkdir()
+    # The last line is what an interrupted write leaves.
+    (folder / "usage.jsonl").write_text("".join(json.dumps(r) + "\n" for r in records) + '{"at": "2')
+    root = Path(__file__).resolve().parent.parent
+
+    def report(*args):
+        command = [sys.executable, "-I", "-S", str(root / "scripts/usage.py"), "--data", str(tmp_path), *args]
+        return subprocess.run(command, check=True, capture_output=True, text=True).stdout
+
+    found = json.loads(report("--json"))
+    # The pane draws these with no check, so the names are those of its type.
+    fields = (root / "types/index.d.ts").read_text().split("export type Stats = {")[1].split("\n}")[0]
+    assert set(found) == set(re.findall(r"^  (\w+):", fields, re.M))
+    assert (found["code"]["calls"], found["code"]["ok"], found["bash"]["big"]) == (2, 1, 1)
+    assert (found["ops"], found["returned"], found["printed"], found["kept"]) == (2, 110, 10, 100)
+    assert (found["errors"], found["tools"]) == ([["NameError", 1]], [["Bash", 2, 110]])
+    assert (found["hints"], found["innerFailed"], found["days"]) == (1, 1, [[at[:10], 2, 100]])
+    text = report("--by", "project")
+    assert "Kept out of the conversation: 100 characters" in text
+    assert "{'big-output': 1, 'use-python': 1}, told 1 times" in text
+
+
+def test_typescript_waits_for_a_long_output_and_the_rest_of_its_batch(project, tmp_path):
+    kernel = Kernel("ts", project)
+    long = tmp_path / "long.txt"
+    long.write_text("x" * 5_000_000)
+    code = "await Promise.all([bash('bad'), batch(['a', 'no'], { workers: 1 })])"
+
+    def reply(call):
+        found = by_command(call)
+        return {**found, "saved": str(long)} if call["input"]["command"] == "a" else found
+
+    # The refusal is the last thing to happen, long after the first failure.
+    kernel.check(Cell(code, ok=False, has=("batch: 1 of 2 failed: no (Bash: Permission",), reply=reply))
+    kernel.close()
+
+
+def test_typescript_waits_when_a_long_output_cannot_be_read(project):
+    kernel = Kernel("ts", project)
+    code = "await Promise.all([bash('big'), batch(['a', 'b'], { workers: 1 })])"
+    seen = []
+
+    def reply(call):
+        command = call["input"]["command"]
+        seen.append(command)
+        return {"text": "", "saved": "/no/such/file"} if command == "big" else {"text": ""}
+
+    kernel.check(Cell(code, ok=False, has=("ToolError: Bash: cannot read the saved output",), reply=reply))
+    assert seen == ["big", "a", "b"]
+    kernel.close()
+
+
+def test_a_batch_left_behind_prints_nothing_in_the_next_cell(project):
+    kernel = Kernel("ts", project)
+    code = "batch(['slow', 'q'], { workers: 1 }); await Bun.sleep(20); null.x"
+    kernel.send({"type": "exec", "id": 1, "code": code, "timeout": 10})
+    call = json.loads(kernel.process.stdout.readline())
+    assert json.loads(kernel.process.stdout.readline())["type"] == "done"
+    # What the mod answers to a call that it cancels at the cell's end.
+    kernel.send({"type": "result", "id": call["id"], "error": "aborted"})
+    kernel.cells = 1
+    kernel.check(Cell("await Bun.sleep(50); 'second'", "second\n"))
+    kernel.close()
+
+
+def test_typescript_does_not_wait_after_an_error_of_the_code_itself(project):
+    kernel = Kernel("ts", project)
+    code = "bash('serve'); await Bun.sleep(50); null.x"
+    kernel.send({"type": "exec", "id": 1, "code": code, "timeout": 10})
+    assert json.loads(kernel.process.stdout.readline())["type"] == "call"
+    assert select.select([kernel.process.stdout], [], [], 5)[0], "it waits for `serve`"
+    done = json.loads(kernel.process.stdout.readline())
+    assert (done["type"], done["error"]) == ("done", "TypeError")
+    kernel.close()
 
 
 @pytest.mark.skipif(not Path("/usr/bin/python3").exists(), reason="no system Python")

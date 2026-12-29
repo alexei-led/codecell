@@ -55,11 +55,11 @@ results.map((r) => [r.command, r.ok, r.code]);
 - Run reads and checks in parallel. Run edits, `git` and deploys one at a time.
 - Nothing is all-or-nothing: what ran stays. Check all that can fail first, then change.
 - Retry only a command that is safe to run twice, such as a read. Never retry a push, a deploy or a refused call.
-- For other tools use `ThreadPoolExecutor`, or `Promise.allSettled`. When a call in a TypeScript cell fails, the cell waits up to 10 minutes for its other calls, so that one failure in `Promise.all` does not cancel the rest. A cell without a failure cancels what it did not await.
+- For other tools use `ThreadPoolExecutor`, or `Promise.allSettled`. When a call in a TypeScript cell fails, the cell waits up to 10 minutes for its other calls, so that one failure in `Promise.all` does not cancel the rest. A chain that does something slow between two calls, such as a sleep, can still end there: use `Promise.allSettled` to wait for all of it. A cell without a failure cancels what it did not await.
 
 ### Failed commands
 
-`bash(command, check=False)` (TypeScript: `bash(command, { check: false })`) returns a command that exited with a code other than 0, with `.ok` false and `.code`. A refusal still raises `ToolError`. Claude Code takes an exit of 1 from `grep`, `test` or `diff` for no failure: such a result is `.ok`, with `.code` 1. A command that Claude Code moved to the background, as at its time limit, has not ended: `.ok` is false and `.code` empty.
+`bash(command, check=False)` (TypeScript: `bash(command, { check: false })`) returns a command that exited with a code other than 0, with `.ok` false and `.code`. A refusal still raises `ToolError`. Claude Code takes an exit of 1 from `grep`, `test` or `diff` for no failure: such a result is `.ok`, with `.code` 1. A command that Claude Code moved to the background, as at its time limit, has not ended: `.ok` is false and `.code` empty, and `bash()` does not raise. Check `.ok` before a step that depends on a long command.
 
 Libraries that start processes (plumbum, sh, execa, dax, zx, `Bun.$`) bypass the rules in the same way. We do not recommend them.
 

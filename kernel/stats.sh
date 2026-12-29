@@ -35,8 +35,9 @@ for dir in $PATH; do
 done
 unset IFS
 
+# Only a Python that uv itself installed: to look at any other, uv would run it.
 uv=$(command -v uv) && outside "$uv" &&
-	python=$("$uv" python find --no-config --no-python-downloads 2>/dev/null) &&
+	python=$("$uv" python find --system --managed-python --no-config --no-python-downloads 2>/dev/null) &&
 	outside "$python" && exec "$python" -I -S "$@"
 echo "No python3 outside the project. Install python3 or uv." >&2
 exit 127

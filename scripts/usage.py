@@ -2,7 +2,8 @@
 
 Reads usage.jsonl, which holds sizes, times, names of tools and errors, and the project's
 folder name, but no code, commands or output. Tokens are not measured. Characters are the
-closest thing recorded. `/codecell stats` and the Stats tab run this with --json.
+closest thing recorded. The Stats tab runs this with --json, and
+`/codecell stats` with --by project.
 """
 
 import argparse
@@ -59,7 +60,8 @@ def summary(calls):
             "ok": sum(row["outcome"] == "ok" for row in rows),
             "outputChars": per_call(rows, "outputChars"),
             "totalMs": per_call(rows, "totalMs"),
-            "big": sum((row.get("outputChars") or 0) > BIG for row in rows),
+            # The model gets only the start of a very long output.
+            "big": sum((row.get("fullChars") or row.get("outputChars") or 0) > BIG for row in rows),
         }
 
     failed = [call for call in code if call["outcome"] != "ok"]
@@ -78,7 +80,7 @@ def summary(calls):
         "innerFailed": total(code, "innerFailed"),
         "denied": sum(call["outcome"] == "denied" for call in code),
         "timeouts": sum(call["outcome"] == "timeout" for call in code),
-        "hints": sum(call.get("advice") == "big-output" for call in bash),
+        "hints": sum(bool(call.get("isHinted")) for call in bash),
     }
 
 
@@ -109,7 +111,7 @@ def report(calls, days, by):
     yield f"Calls per prompt: {len(calls) / prompts:.1f}"
     used = {name: count for name, count, _ in found["tools"]}
     yield f"Tool calls made inside Code: {found['ops']} {used or ''}".rstrip()
-    yield f"Of them failed or refused: {found['innerFailed']}"
+    yield f"Tool calls in Code that failed or were refused: {found['innerFailed']}"
     yield f"Time saved by calls that ran side by side: {found['parallelSavedMs'] / 1000:.0f} s"
     yield f"Kept out of the conversation: {found['kept']:,} characters those calls returned to the code"
     yield "  An upper bound on the gain: the model might have asked for less."
@@ -117,7 +119,7 @@ def report(calls, days, by):
     yield f"Did not end well: {dict(found['errors']) or 'none'}"
     yield f"Bash outputs over {BIG:,} characters: {found['bash']['big']}"
     advised = Counter(call["advice"] for call in calls if call.get("advice"))
-    yield f"Bash calls that got advice: {dict(advised) or 'none'}"
+    yield f"Bash that could have been Code: {dict(advised) or 'none'}, told {found['hints']} times"
 
 
 def main():

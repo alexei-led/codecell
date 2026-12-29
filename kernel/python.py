@@ -10,9 +10,10 @@ mod -> kernel  {"type": "exec", "id", "code", "timeout"} | {"type": "interrupt"}
 kernel -> mod  {"type": "ready", "output", "version", "path"}; "output" is a job's file, to
                follow its progress; "version" and "path" say which interpreter runs
                {"type": "call", "id", "tool", "input"}
-               {"type": "done", "id", "output", "ok", "size", "stopped", "lost"}; "size" before
+               {"type": "done", "id", "output", "ok", "size", "stopped", "lost", "error"}; "size" before
                cutting, "stopped" is "timeout" or "interrupted", "lost" is true when the
-               variables are gone: the kernel exits after it
+               variables are gone: the kernel exits after it; "error" is the class of the
+               error that ended the code, `ToolError: <tool>` for a tool's, or null
 
 A kernel started with CODECELL_JOB=1 runs one cell, a background job.
 """
@@ -238,7 +239,7 @@ def batch(commands, *, stop_on_error=False, workers=8, **arguments):
 
     # One string would run each of its characters.
     commands = [commands] if isinstance(commands, str) else list(commands)
-    with ThreadPoolExecutor(max(1, workers)) as pool:
+    with ThreadPoolExecutor(max(1, min(len(commands), workers))) as pool:
         results = list(pool.map(run, commands))
     # Printed, so that a failure shows also when the code does not look. Refusals
     # come first and are all named.
@@ -325,6 +326,7 @@ def _run(cell):
         print(f"SystemExit: {exit_.code}")
     except KeyboardInterrupt:
         if not cell.stopped_by:  # the code raised it
+            cell.error = "KeyboardInterrupt"
             print("KeyboardInterrupt")
     except BaseException as error:
         cell.error = type(error).__name__

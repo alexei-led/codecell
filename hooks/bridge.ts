@@ -32,13 +32,15 @@ export type Tally = {
   ms: number
   /** Calls under way, when the first began, and the time such spells came to. */
   pending: number
+  since: number
+  waitedMs: number
   /** The most under way at once. */
   peak: number
   /** Calls that failed or were refused, and returned characters by tool. */
   failed: number
   charsBy: Record<string, number>
-  since: number
-  waitedMs: number
+  /** What was refused, and the start of the error as both kernels print it. */
+  refusals: { what: string; why: string }[]
   last?: string
   refused?: string
   /** Commands whose output reached the code without a part of it. */
@@ -57,6 +59,7 @@ export const emptyTally = (): Tally => ({
   peak: 0,
   failed: 0,
   charsBy: {},
+  refusals: [],
   since: 0,
   waitedMs: 0,
   edited: new Map(),
@@ -69,6 +72,27 @@ export const cutNote = ({ cut }: Tally) =>
   cut.size > 0
     ? `\n(${[...cut].join(', ')}: Claude Code cut the output before the code got it, so a search of it can miss things. To get all of it, end a command that fails with "; true", or send the output to a file and read that.)`
     : ''
+
+/**
+ * Tells the model of refusals that its code did not print, as when Promise.all drops
+ * all but the first error, or the line was in the part of the output that was cut.
+ */
+export function refusedNote({ refusals }: Tally, output: string) {
+  // Refusals can share a reason: then the output must hold it once for each.
+  const silent = refusals.filter(
+    ({ why }) =>
+      output.split(why).length - 1 < refusals.filter(other => other.why === why).length,
+  )
+  const names = [...new Set(silent.map(({ what }) => what))]
+
+  return names.length > 0 ? `\n(Refused in this code: ${names.join(', ')}.)` : ''
+}
+
+/** The size of all of an output. The text of a long one is only its start. */
+export const sizeOf = (ran: { result?: unknown; text?: string }) =>
+  (ran.result as { persistedOutputSize?: number } | undefined)?.persistedOutputSize ??
+  ran.text?.length ??
+  0
 
 /**
  * How long the cell has waited on tools. Its time limit leaves this out, and calls
@@ -126,11 +150,23 @@ export async function runTool(
   if (--tally.pending === 0) tally.waitedMs += endedAt - tally.since
   if (ran.deny !== undefined) {
     tally.failed++
-    if (!signal.aborted) tally.refused = brief(tool, input)
+    if (!signal.aborted) {
+      tally.refused = brief(tool, input)
+      tally.refusals.push({
+        what: tally.refused,
+        why: `${tool}: ${ran.deny.slice(0, 80)}`,
+      })
+    }
     return { error: await explain($, ran.deny) }
   }
   // Not a refused one: its name can be any text, and these go to the usage records.
   tally.calls[tool] = (tally.calls[tool] ?? 0) + 1
+
+  // Of a failed command too: with check=False the code gets it as a result.
+  const size = sizeOf(ran)
+
+  tally.chars += size
+  tally.charsBy[tool] = (tally.charsBy[tool] ?? 0) + size
   if (ran.isError) {
     tally.failed++
     // Code that searches such an output finds a part and takes it for all of it.
@@ -150,23 +186,14 @@ export async function runTool(
 
   // Set when the text is only the start of a long output: the kernel reads the rest
   // from the file. Or the rest could not be saved, and the code gets the start only.
-  // Claude Code's published types do not have these fields, so this is the one place
-  // that reads them.
-  const {
-    persistedOutputPath: saved,
-    persistedOutputSize,
-    unsavedOutputNote,
-  } = (ran.result ?? {}) as {
+  // Claude Code's published types do not have these fields, so this file is the
+  // one place that reads them.
+  const { persistedOutputPath: saved, unsavedOutputNote } = (ran.result ?? {}) as {
     persistedOutputPath?: string
-    persistedOutputSize?: number
     unsavedOutputNote?: string
   }
 
   if (unsavedOutputNote) tally.cut.add(brief(tool, input))
 
-  const size = persistedOutputSize ?? ran.text?.length ?? 0
-
-  tally.chars += size
-  tally.charsBy[tool] = (tally.charsBy[tool] ?? 0) + size
   return { text: ran.text, data: ran.result, saved }
 }
