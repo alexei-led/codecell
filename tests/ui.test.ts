@@ -246,6 +246,35 @@ test('a card can open an output of one long line', async $ => {
   await card.unmount()
 })
 
+// A resumed conversation is drawn before `session.start`.
+for (const [value, shows] of [
+  [true, 'show code, 5 lines'],
+  [false, 'show less'],
+] as const)
+  test(`a card drawn before the session starts, verbose ${value}: ${shows}`, async ($, on) => {
+    on('config.list', () => ({ value: [{ key: 'verbose', value }] as never }))
+    const card = await $.ui.mount({
+      plugin: 'codecell',
+      component: 'ToolUse',
+      requestId: 't1',
+      surface: 'terminal',
+      viewport: { columns: 55, rows: 40, isFullscreen: true },
+      props: {
+        tool: 'Code',
+        tool_use_id: 't1',
+        input: { code: 'a\nb\nc\nd\ne' },
+        output: 'done',
+        isRunning: false,
+        isErrored: false,
+        isInterrupted: false,
+        isExpanded: true,
+      },
+    } as never)
+
+    expect(JSON.stringify(await card.drawn())).toMatch(shows)
+    await card.unmount()
+  })
+
 for (const hangs of [false, true])
   test(`a job stopped from the pane starts no turn, and the model is told${hangs ? ', also when it does not answer' : ''}`, async ($, on) => {
     const prompts: string[] = []

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- With `verbose` on in fullscreen, the last cards of a resumed conversation are folded like the others. They opened with all their code.
+
 ## 0.6.1 (2026-12-29)
 
 The first published 0.6 release. 0.6.0 was tagged but never published, so this one brings all of 0.6.0 below too.
