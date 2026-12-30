@@ -12,20 +12,35 @@ import { clock, ENDINGS, linesOf, plural, short, titleOf } from './text'
 
 // Whether the user opened or closed a card. Null: neither.
 const opened = atom({ plugin: 'codecell', key: 'opened' } as const, null)
-let isVerbose = false
+let verbose: Promise<boolean> | undefined
 
-export async function readVerbose($: EngineInterface) {
-  const rows = await $.config.list().catch(() => [])
+/** Read at the first card: a resumed conversation is drawn before `session.start`. */
+function readVerbose($: EngineInterface) {
+  verbose ??= $.config.list().then(
+    rows => rows.find(row => row.key === 'verbose')?.value === true,
+    () => {
+      verbose = undefined
+      return false
+    },
+  )
+  return verbose
+}
 
-  isVerbose = rows.find(row => row.key === 'verbose')?.value === true
+export function forgetVerbose() {
+  verbose = undefined
 }
 
 /**
  * Whether a card opens by itself, as for Ctrl+O. With `verbose` on, every row says that
  * it is expanded, which tells nothing where a click can open it.
  */
-const isAllShown = (isExpanded: boolean | undefined, canClick: boolean) =>
-  isExpanded === true && !(isVerbose && canClick)
+async function isAllShown(
+  $: EngineInterface,
+  isExpanded: boolean | undefined,
+  canClick: boolean,
+) {
+  return isExpanded === true && !(canClick && (await readVerbose($)))
+}
 
 const RUNNING_LINES = 8
 const OUTPUT_LINES = 12
@@ -121,7 +136,7 @@ export async function drawCall($: EngineInterface, e: RenderInput<'ToolUse'>) {
   // The terminal reports clicks in fullscreen only.
   const canClick = e.surface !== 'terminal' || e.viewport?.isFullscreen === true
   const ownOpened = memberOf(opened, { requestId: id })
-  const isOpen = (await read($, ownOpened)) ?? isAllShown(isExpanded, canClick)
+  const isOpen = (await read($, ownOpened)) ?? (await isAllShown($, isExpanded, canClick))
   const fold = foldOf(source.length, {
     isRunning,
     output: isFailed ? printed.join('\n') : '',

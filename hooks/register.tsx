@@ -3,7 +3,7 @@ import { autoModeNotice } from './automode'
 import { dropJobs, reportLost, setTurn } from './background'
 import { drawBand } from './band'
 import { steerBash } from './bash'
-import { drawCall, readVerbose } from './card'
+import { drawCall, forgetVerbose } from './card'
 import { callCode, runCode, type Setup } from './code'
 import { ALIAS, ARGUMENT_HINT, NAME, runCommand, suggestions } from './command'
 import { listJobs } from './jobs'
@@ -90,7 +90,6 @@ export const register: Register = (on, options) => {
     setup.isInteractive = e.isInteractive
     await reportLost($, await restore($))
     await restorePane($, options)
-    await readVerbose($)
     setSandbox((await readSandbox($)) !== undefined)
     setNotice(await autoModeNotice($))
     await publish($)
@@ -185,10 +184,10 @@ export const register: Register = (on, options) => {
     e.ctrl || e.meta || !pressKey($, e.key) ? next(e) : {},
   )
 
-  on('config.set', { key: 'verbose' }, async ($, e, next) => {
+  on('config.set', { key: 'verbose' }, async (_, e, next) => {
     const set = await next(e)
 
-    await readVerbose($)
+    forgetVerbose()
     return set
   })
 
