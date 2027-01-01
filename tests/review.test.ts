@@ -116,6 +116,22 @@ const SPELLED: [string, 'python' | 'ts', string, string, boolean][] = [
     true,
   ],
   [
+    'the rest of a pattern',
+    'ts',
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: it is the code's own.
+    'let d = "/"\nconst [a, ...d] = x()\nbash(`rm ${d}`)',
+    'rm /',
+    false,
+  ],
+  [
+    'a rest parameter',
+    'ts',
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: it is the code's own.
+    'const l = ["/"]\nf((...l) => l.map(d => bash(`rm ${d}`)))',
+    'rm /',
+    false,
+  ],
+  [
     "a key and an argument with a constant's name",
     'python',
     `for f in ["a"]:\n  out[f] = tool("X", f=x)\n  bash(f"rm {f}")`,

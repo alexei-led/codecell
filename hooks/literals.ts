@@ -227,8 +227,9 @@ function readVariables(tokens: Token[], isPython: boolean) {
   const set = (at: number, values: Part[][]) => {
     const token = tokens[at]
 
-    // `a.b` is no variable.
-    if (token?.kind !== 'word' || textAt(at - 1) === '.') return
+    // `a.b` is no variable. `...b` is.
+    if (token?.kind !== 'word') return
+    if (textAt(at - 1) === '.' && textAt(at - 2) !== '.') return
     known.add(at)
     variables.set(token.text, [...(variables.get(token.text) ?? []), ...values])
   }
