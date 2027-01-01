@@ -116,6 +116,7 @@ The level sets the description of `Code`. Except for `low`, it also sets a secti
 | `python did not start: ... No Python found`                  | Install uv or `python3`.                                                                                                                                                  |
 | `ts did not start: bun: command not found`                   | Install Bun, or set the `bun` option to its absolute path.                                                                                                                |
 | `Auto mode couldn't check this action` for every `Code` call | An environment variable. See [below](#auto-mode-asks-about-every-code-call).                                                                                              |
+| `auto mode cannot determine the safety of Code`, each time   | The gateway does not serve the reviewer model. See [below](#auto-mode-cannot-determine-the-safety-of-code).                                                               |
 | Prompts or `refused` for each call                           | `Code` needs an allow rule, your approval or the auto mode classifier, in a sandbox too. See [Permissions](permissions.md).                                               |
 | Variables are gone                                           | Esc in TypeScript, a reset, a changed option or sandbox setting, a new project folder, a reload or a process exit. See [lifetime](how-it-works.md#lifetime-of-variables). |
 | The interpreter does not start with the sandbox on           | The sandbox is not available on this machine. Fix the sandbox, or turn the setting off.                                                                                   |
@@ -143,3 +144,17 @@ To fix it:
 4. Quit, and start Claude Code without the variable: `env -u DO_NOT_TRACK claude --resume`. A running session keeps the environment that it started with.
 
 Do not allow `Code` to get past the prompts: an [allow rule](permissions.md#the-three-paths) lets all of its plain code run with no check.
+
+### Auto mode cannot determine the safety of `Code`
+
+`<model> is temporarily unavailable, so auto mode cannot determine the safety of Code right now` means that the review request failed. It can be an outage: try again. If it returns on every retry behind a gateway (`ANTHROPIC_BASE_URL`), the gateway does not serve the reviewer model. Bash can still work, because the server reviews it.
+
+Claude Code [reviews with Sonnet 5 by default](https://code.claude.com/docs/en/permission-modes), then tries the model of the session. A router alias such as `my-router-auto` can fail there, although it answers your prompts.
+
+To fix it, set the reviewer to the full ID of a Claude model that the gateway serves, in the launch command or in `env` of a Claude Code `settings.json`, and start Claude Code again:
+
+```json
+{ "env": { "CLAUDE_CODE_AUTO_MODE_MODEL": "claude-haiku-5-5" } }
+```
+
+This model decides which code runs without asking you, so choose it with care. Claude Code does not accept Sonnet 5.5 or later, or Opus 5 or later. Tested with `claude-haiku-5-5` through one gateway on Claude Code 2.1.358. These review requests [can end on February 16, 2027](permissions.md#auto-mode-and-february-16-2027).

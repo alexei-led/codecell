@@ -92,6 +92,24 @@ for (const [variables, named] of [
     }
   })
 
+// Claude Code says "temporarily unavailable" also of a model that the gateway never serves.
+for (const [variables, isNamed] of [
+  [{ ANTHROPIC_BASE_URL: 'http://gw' }, true],
+  [{}, false],
+] as const)
+  test(`a failed review with ${JSON.stringify(variables)} ${isNamed ? 'names' : 'does not name'} the variable`, async ($, on) => {
+    const refusal =
+      'some-alias is temporarily unavailable, so auto mode cannot determine the safety of Code right now.'
+
+    mock.env(on, variables)
+    on('agent.call', () => ({ deny: refusal }))
+
+    const { deny } = await $.tool.call({ tool: 'Code', tool_use_id: 't1', code: '1' })
+
+    expect(deny).toContain(refusal)
+    expect(/CLAUDE_CODE_AUTO_MODE_MODEL/.test(deny ?? '')).toBe(isNamed)
+  })
+
 test('the code gets the file with the whole of a long output', async ($, on) => {
   fakeKernel(on, 'Bash', { command: 'cat big.log' })
   on('agent.call', () => ({

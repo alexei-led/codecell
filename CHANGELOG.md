@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Behind a gateway that does not serve auto mode's reviewer model, each `Code` call was refused as `temporarily unavailable`. The refusal now names the setting that fixes it, `CLAUDE_CODE_AUTO_MODE_MODEL`. [Troubleshooting](docs/install.md#auto-mode-cannot-determine-the-safety-of-code).
+
 ## 0.6.2 (2026-12-30)
 
 - With `verbose` on in fullscreen, the last cards of a resumed conversation are folded like the others. They opened with all their code.

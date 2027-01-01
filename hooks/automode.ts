@@ -32,11 +32,23 @@ export async function autoModeNotice($: EngineInterface, mode?: string) {
   }
 }
 
-/** A refusal for a missing safety check gets its likely cause. Never throws. */
+const REVIEWER_ADVICE =
+  'The gateway may not serve the model that auto mode reviews Code calls with. If a retry fails too, set CLAUDE_CODE_AUTO_MODE_MODEL to the full ID of a Claude model that it serves, such as claude-haiku-5-5, and start Claude Code again (claude --resume).'
+
+async function causeOf($: EngineInterface, deny: string) {
+  // Without a gateway a failed review is an outage, which passes.
+  if (/cannot determine the safety of/i.test(deny))
+    return (await $.env.get('ANTHROPIC_BASE_URL')) ? REVIEWER_ADVICE : undefined
+  if (!/safety check/i.test(deny)) return undefined
+
+  const name = await blocker($)
+
+  return name && advice(name)
+}
+
+/** A refusal for a missing or failed safety check gets its likely cause. Never throws. */
 export async function explain($: EngineInterface, deny: string) {
-  if (!/safety check/i.test(deny)) return deny
+  const cause = await causeOf($, deny).catch(() => undefined)
 
-  const name = await blocker($).catch(() => undefined)
-
-  return name ? `${deny}\n(Likely cause: ${advice(name)} Tell the user.)` : deny
+  return cause ? `${deny}\n(Likely cause: ${cause} Tell the user.)` : deny
 }
