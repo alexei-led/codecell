@@ -204,12 +204,23 @@ function readVariables(tokens: Token[], isPython: boolean) {
     for (let at = from; at < to; at++) if (!read.has(at)) add(at, [UNREAD])
   }
 
+  /** The name before the signs of an `a **= b`. */
+  const spoilBefore = (at: number) => {
+    let name = at - 1
+
+    while (/^[^\w\s()[\]{}]+$/.test(textAt(name))) name--
+    spoil(name, name + 1)
+  }
+
   for (const [at, token] of tokens.entries())
     if (token.kind === 'mark' && token.pair !== undefined) closers.set(token.pair, at)
 
   // "a" in `"a" + b` is not the whole of a value.
   const isWhole = (next: number) =>
-    next >= tokens.length || /^[\n;,:)\]}]$/.test(textAt(next))
+    next >= tokens.length ||
+    (/^[\n;,:)\]}]$/.test(textAt(next)) &&
+      // A line that starts with `.` or `+` goes on with the last one.
+      !(textAt(next) === '\n' && /^[-+.?|&*%<>=]/.test(textAt(next + 1))))
   const isValue = (at: number) => {
     const token = tokens[at]
 
@@ -253,7 +264,9 @@ function readVariables(tokens: Token[], isPython: boolean) {
       // `{ a, b } = x`, and not `a[b] = x`
       const opened = tokens[at - 1]?.kind === 'mark' ? closedBy(at - 1) : undefined
 
-      if (opened === undefined) add(at - 1, valuesAt(at + 1))
+      // `a ??= b`
+      if (tokens[at - 1]?.kind === 'mark' && opened === undefined) spoilBefore(at)
+      else if (opened === undefined) add(at - 1, valuesAt(at + 1))
       else if (!isValue(opened - 1)) spoil(opened, at)
       return
     }
@@ -313,15 +326,26 @@ function readVariables(tokens: Token[], isPython: boolean) {
 
     if (token.kind === 'word') {
       if (text === 'for') loop(at)
-      else if (text === 'as') spoil(at + 1, at + 2)
+      // `as a`, `as (a, b)`
+      else if (text === 'as') spoil(at + 1, closers.get(at + 1) ?? at + 2)
+      else if (isPython && text === 'case') spoil(at + 1, endOfLine(at + 1))
       else if (text === 'import') spoil(at + 1, endOfLine(at + 1))
-      else if (isPython && text === 'def') spoil(at + 3, closers.get(at + 2) ?? at + 3)
-      else if (isPython && text === 'lambda') {
+      else if (isPython && text === 'def') {
+        // `def f[T](a):`
+        const opened = (closers.get(at + 2) ?? at + 1) + 1
+
+        spoil(at + 2, Math.max(closers.get(at + 2) ?? 0, closers.get(opened) ?? 0))
+      } else if (isPython && text === 'lambda') {
         let until = at + 1
 
         while (until < tokens.length && textAt(until) !== ':') until++
         spoil(at + 1, until)
-      } else if (/^(map|flatMap|forEach)$/.test(text) && textAt(at - 1) === '.') map(at)
+      } else if (
+        /^(append|extend|insert|push|unshift|splice|fill)$/.test(text) &&
+        textAt(at - 1) === '.'
+      )
+        spoil(at - 2, at - 1)
+      else if (/^(map|flatMap|forEach)$/.test(text) && textAt(at - 1) === '.') map(at)
       else if (
         // `name: Type = value`
         textAt(at + 1) === ':' &&
@@ -334,11 +358,8 @@ function readVariables(tokens: Token[], isPython: boolean) {
       }
     } else if (text === '=') assign(at)
     else if (text === ':=') add(at - 1, valuesAt(at + 1))
-    else if (/^[-+*/%&|^]=$/.test(text)) {
-      // `a += b`, and `a **= b`, whose first sign stands by itself.
-      spoil(at - 1, at)
-      spoil(at - 2, at - 1)
-    } else if (text === '=>') spoil(at - 1, at)
+    else if (/^[-+*/%&|^<>]=$/.test(text)) spoilBefore(at)
+    else if (text === '=>') spoil(at - 1, at)
     else if (
       // `function f(a) {`, `(a): string => `, `catch (e) {`
       !isPython &&

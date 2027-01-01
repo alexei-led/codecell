@@ -40,6 +40,27 @@ const SPELLED: [string, 'python' | 'ts', string, string, boolean][] = [
   ['one of two names', 'python', `a, d = "/", x\nbash(f"rm {d}")`, 'rm /', false],
   ['a name after as', 'python', `d = "/"\nwith x as d: bash(f"rm {d}")`, 'rm /', false],
   [
+    'one of a pair after as',
+    'python',
+    `d = "/"\nwith x as (a, d): bash(f"rm {d}")`,
+    'rm /',
+    false,
+  ],
+  [
+    'a list with more in it',
+    'python',
+    `l = ["/"]\nl.append(x)\nfor d in l: bash(f"rm {d}")`,
+    'rm /',
+    false,
+  ],
+  [
+    'a name in a pattern',
+    'python',
+    `d = "/"\nmatch x:\n  case [d]: bash(f"rm {d}")`,
+    'rm /',
+    false,
+  ],
+  [
     'what a call gets',
     'python',
     `d = (open("/").read())\nbash(f"rm {d}")`,
