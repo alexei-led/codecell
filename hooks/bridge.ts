@@ -1,7 +1,8 @@
 import type { EngineInterface } from 'claude-code'
-import { explain } from './automode'
+import { explain, isUnjudged } from './automode'
 import { listJobs, stopJob } from './jobs'
 import { describe, type ToolRequest } from './kernel'
+import { whileAsked } from './review'
 import { lineOf } from './text'
 import { TOOL } from './tool'
 
@@ -49,6 +50,9 @@ export type Tally = {
   edited: Map<string, Hunk[]>
   /** Commands that asked to run outside the sandbox. */
   unsandboxed: number
+  /** In auto mode: calls that the review of the code covered, and that had their own. */
+  covered: number
+  checked: number
 }
 
 export const emptyTally = (): Tally => ({
@@ -64,6 +68,8 @@ export const emptyTally = (): Tally => ({
   waitedMs: 0,
   edited: new Map(),
   unsandboxed: 0,
+  covered: 0,
+  checked: 0,
   cut: new Set(),
 })
 
@@ -104,6 +110,9 @@ export const waitedMs = ({ pending, since, waitedMs }: Tally, now: number) =>
 // Not a tool's own arguments: `consent` would speak for the user.
 const RESERVED = ['tool', 'tool_use_id', 'agentId', 'consent', 'requestMeta']
 
+/** Whose cell makes a call. `literals`: what its code spells out, if it was reviewed. */
+export type Caller = { agentId?: string; tally: Tally; literals?: Set<string> }
+
 /**
  * Runs one tool call for a cell, as the agent's own: deny rules, the dialog and
  * auto mode's classifier hold. `$.tool.call` would skip all three.
@@ -111,7 +120,7 @@ const RESERVED = ['tool', 'tool_use_id', 'agentId', 'consent', 'requestMeta']
 export async function runTool(
   $: EngineInterface,
   { tool, input }: ToolRequest,
-  { agentId, tally }: { agentId?: string; tally: Tally },
+  { agentId, tally, literals }: Caller,
   signal: AbortSignal,
 ): Promise<ToolReply> {
   const reserved = RESERVED.filter(key => key in input)
@@ -140,9 +149,16 @@ export async function runTool(
   tally.peak = Math.max(tally.peak, tally.pending)
 
   // A hook's refusal rejects. A rule's or the user's resolves.
-  const ran = await $.agent
-    .call({ tool, input, agentId }, { signal })
-    .catch(error => ({ deny: describe(error) }))
+  const asked = { tool, input, agentId, tally, literals }
+  const call = () =>
+    whileAsked(asked, () => $.agent.call({ tool, input, agentId }, { signal })).catch(
+      error => ({ deny: describe(error) }),
+    )
+  let ran = await call()
+
+  // Once more without a verdict, never after a refusal. Nothing has run.
+  if (ran.deny !== undefined && isUnjudged(ran.deny) && !signal.aborted)
+    ran = await call()
 
   const endedAt = Date.now()
 

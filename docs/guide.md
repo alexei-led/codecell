@@ -30,7 +30,7 @@ collections.Counter(r["route"] for r in rows).most_common(5)
 
 ## Parallel calls
 
-One `bash()` call took about 270 ms on one test machine, because the permission rules and the hooks run. A direct `subprocess` took 8 ms. But no permission rule, hook or classifier sees a direct subprocess. Only the sandbox limits it.
+One `bash()` call took about 270 ms on one test machine, because the permission rules and the hooks run. In auto mode, a call with run-time data took 1 to 3 seconds, because it is [reviewed by itself](permissions.md#auto-mode). A direct `subprocess` took 8 ms. But no permission rule, hook or auto mode sees a direct subprocess. Only the sandbox limits it.
 
 So use `bash()`, and run independent commands in parallel. `batch()` does that, 8 at once, and returns a result for each command, in their order:
 
@@ -76,10 +76,10 @@ Set `background: true`. The call returns at once. A message brings the output wh
 
 ## Subagents
 
-A subagent, in the foreground or the background, gets `Code` like the main conversation, with interpreters of its own. An agent with a `tools` list needs `Code` in it:
+A subagent, in the foreground or the background, gets `Code` like the main conversation, with interpreters of its own. An agent with a `tools` list needs `mcp__codecell__Code` in it, and each tool that the code calls:
 
 ```yaml
-tools: Read, Bash, Code
+tools: Read, Bash, mcp__codecell__Code
 ```
 
 - The rules, the tools and the permission mode of the subagent hold for its `Code` calls and for `tool()` and `bash()` in them.

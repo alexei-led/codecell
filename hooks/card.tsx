@@ -82,6 +82,15 @@ export const warningOf = ({ unsandboxed = 0 }: Call) =>
     ? `⚠ ${plural(unsandboxed, 'command')} asked to run outside the sandbox`
     : undefined
 
+/** In auto mode, whose check let the code's calls run: `2 allowed with the code` */
+const reviewOf = ({ covered = 0, checked = 0 }: Call) =>
+  [
+    covered > 0 && `${covered} allowed with the code`,
+    checked > 0 && `${checked} checked separately`,
+  ]
+    .filter(Boolean)
+    .join(', ')
+
 /** `0.8 s · 2 calls · edited a.ts · 38k chars stayed in the code` */
 export const factsOf = (call: Call) =>
   [
@@ -89,6 +98,7 @@ export const factsOf = (call: Call) =>
     ENDINGS[call.outcome],
     call.runMs > 0 && `${(call.runMs / 1000).toFixed(1)} s`,
     call.calls > 0 && plural(call.calls, 'call'),
+    reviewOf(call),
     editsOf(call),
     call.keptChars >= 1000 && `${amount(call.keptChars)} chars stayed in the code`,
     call.note && `refused: ${call.note}`,

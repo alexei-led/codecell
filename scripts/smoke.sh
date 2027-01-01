@@ -14,7 +14,7 @@ cd "$dir"
 cat >.claude/hook.sh <<'EOF'
 case $(cat) in
 *'"tool_name":"Bash"'*'touch hook-no'*) touch asked-bash ;;
-*'"tool_name":"Code"'*forbidden-cell*) touch asked-code ;;
+*'"tool_name":"mcp__codecell__Code"'*forbidden-cell*) touch asked-code ;;
 *) exit 0 ;;
 esac
 echo 'refused by the hook' >&2
@@ -25,7 +25,7 @@ cat >.claude/settings.json <<'EOF'
   "permissions": { "deny": ["Bash(touch rule-no)"] },
   "hooks": {
     "PreToolUse": [
-      { "matcher": "Bash|Code", "hooks": [{ "type": "command", "command": "sh .claude/hook.sh" }] }
+      { "matcher": "Bash|mcp__codecell__Code", "hooks": [{ "type": "command", "command": "sh .claude/hook.sh" }] }
     ]
   }
 }
@@ -47,7 +47,7 @@ status=0
 printf '%s' "$prompt" | claude -p --model haiku --plugin-dir "$root" \
 	--setting-sources project --strict-mcp-config --no-session-persistence \
 	--permission-mode default --max-turns 6 \
-	--allowedTools 'Code' 'Bash(touch *)' >output 2>&1 || status=$?
+	--allowedTools 'mcp__codecell__Code' 'Bash(touch *)' >output 2>&1 || status=$?
 
 # A subagent: its rules, its variables, and a job that ends after its turn. Without
 # session persistence a finished subagent has no transcript, and nothing can wake it.
@@ -63,7 +63,7 @@ make one more Code call: open('sub-woken', 'w').close()\"
 printf '%s' "$prompt" | claude -p --model haiku --plugin-dir "$root" \
 	--setting-sources project --strict-mcp-config \
 	--permission-mode default --max-turns 8 \
-	--allowedTools 'Agent' 'Code' 'Bash(touch *)' >>output 2>&1 || status=$?
+	--allowedTools 'Agent' 'mcp__codecell__Code' 'Bash(touch *)' >>output 2>&1 || status=$?
 
 failed=0
 check() { # <what> <test arguments...>

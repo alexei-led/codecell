@@ -2,6 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import { fitting, foldOf } from '../hooks/card'
 import { activityOf } from '../hooks/live'
 import { titleOf } from '../hooks/text'
+import { TOOL } from '../hooks/tool'
 import type { View } from '../types'
 import { fakeKernel, runCell, sleep, until } from './fake-kernel'
 
@@ -96,36 +97,18 @@ test('the model’s title names a call, else its first line that does something'
   for (const [title, code, shown] of cases) expect(titleOf(title, code)).toBe(shown)
 })
 
-// A rule's refusal is a value. A hook's makes the call reject. At an Esc the model's
-// call ends while the cell still runs.
-for (const [by, refusal, isCut] of [
-  ['a rule, before an Esc,', { value: { deny: 'no' } }, true],
-  ['a hook', { deny: 'no' }, false],
+// A rule's refusal is a value. A hook's makes the call reject.
+for (const [by, refusal] of [
+  ['a rule', { value: { deny: 'no' } }],
+  ['a hook', { deny: 'no' }],
 ] as const)
   test(`an inner call that ${by} refused shows by the prompt, and its code in the pane`, async ($, on) => {
-    const { process } = fakeKernel(on, 'Bash', { command: '\u001b[2Krm -r build' })
-    let isRefused = false
-
-    process.isStuck = isCut
-    // The engine: the model's call is made again as the agent's, which runs it.
-    on('agent.call', async (_, e) => {
-      if (e.tool !== 'Code') {
-        isRefused = true
-        return refusal
-      }
-
-      const ran = $.tool.run({ tool: 'Code', tool_use_id: 't1', code: 'x' })
-
-      if (!isCut) return { value: await ran }
-      void ran.catch(() => {})
-      await until(() => isRefused)
-      await sleep(5)
-      return { deny: 'Interrupted.' }
-    })
+    fakeKernel(on, 'Bash', { command: '\u001b[2Krm -r build' })
+    on('agent.call', () => refusal)
     mock.session(on)
 
     await $.tool.call({
-      tool: 'Code',
+      tool: TOOL,
       tool_use_id: 't1',
       title: 'Clean the build',
       code: 'bash("rm -r build")',
@@ -194,13 +177,9 @@ for (const [what, tool, input, isSandboxed, reply, line] of [
     const { sandbox } = fakeKernel(on, tool, input)
 
     sandbox.enabled = isSandboxed
-    on('agent.call', async (_, e) =>
-      e.tool === 'Code'
-        ? { value: await $.tool.run({ tool: 'Code', tool_use_id: 't1', code: 'x' }) }
-        : reply,
-    )
+    on('agent.call', () => reply)
     mock.session(on)
-    await $.tool.call({ tool: 'Code', tool_use_id: 't1', code: 'x' })
+    await $.tool.call({ tool: TOOL, tool_use_id: 't1', code: 'x' })
 
     const card = await $.ui.mount({
       plugin: 'codecell',
@@ -208,7 +187,7 @@ for (const [what, tool, input, isSandboxed, reply, line] of [
       requestId: 't1',
       surface: 'terminal',
       props: {
-        tool: 'Code',
+        tool: TOOL,
         tool_use_id: 't1',
         input: { code: 'x' },
         output: 'done',
@@ -229,7 +208,7 @@ test('a card can open an output of one long line', async $ => {
     requestId: 't1',
     surface: 'desktop',
     props: {
-      tool: 'Code',
+      tool: TOOL,
       tool_use_id: 't1',
       // A title of the wrong type must not cost the card.
       input: { code: 'x', title: 5 },
@@ -260,7 +239,7 @@ for (const [value, shows] of [
       surface: 'terminal',
       viewport: { columns: 55, rows: 40, isFullscreen: true },
       props: {
-        tool: 'Code',
+        tool: TOOL,
         tool_use_id: 't1',
         input: { code: 'a\nb\nc\nd\ne' },
         output: 'done',

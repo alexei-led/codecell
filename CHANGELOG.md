@@ -2,7 +2,15 @@
 
 ## Unreleased
 
-- Behind a gateway that does not serve auto mode's reviewer model, each `Code` call was refused as `temporarily unavailable`. The refusal now names the setting that fixes it, `CLAUDE_CODE_AUTO_MODE_MODEL`. [Troubleshooting](docs/install.md#auto-mode-cannot-determine-the-safety-of-code).
+**Change your settings: the tool is now `mcp__codecell__Code`.** A rule, hook matcher or `tools` list with the old name `Code` has no effect. That includes a deny rule. The mod shows a line at the start of a session when your settings still have the old name in rules or hooks.
+
+- In auto mode, Claude Code's server reviews the script, as it does for MCP tools. Before, `Code` was refused or asked about each time behind some gateways and with `DO_NOT_TRACK` set.
+- In auto mode, a `bash()`, `tool("Edit")` or `tool("Write")` that the reviewed code spells out runs without a second review, and so does a local read. A call with run-time data is still reviewed by itself. Deny rules, ask rules and hooks hold for every call. The card counts both kinds. [Auto mode](docs/permissions.md#auto-mode).
+- A call on which auto mode came to no verdict is tried once more. Refusals in the code say what to do: about a reviewer model that the gateway does not serve (`CLAUDE_CODE_AUTO_MODE_MODEL`), a missing verdict, or a tool that the subagent lacks.
+- When Claude Code does not take the tool, the mod says so, and Bash keeps its inline code.
+- After `/clear` or `/resume` the tool's text names the Python and Bun that are there now.
+- A call of another mod no longer stops code that runs. It is refused until that code ends.
+- Inline code in Bash is steered to the tool under `claude -p` in auto mode too.
 
 ## 0.6.2 (2026-12-30)
 
@@ -31,7 +39,7 @@ The first published 0.6 release. 0.6.0 was tagged but never published, so this o
 
 ## 0.5.6 (2026-12-29)
 
-- In auto mode, `DO_NOT_TRACK` stops Claude Code from checking `Code` calls, and without a gateway so do `DISABLE_TELEMETRY` and `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`. Claude Code then asked about each call without saying why. The mod now shows the cause and the fix. [Troubleshooting](docs/install.md#auto-mode-asks-about-every-code-call).
+- In auto mode, `DO_NOT_TRACK` stops Claude Code from checking `Code` calls, and without a gateway so do `DISABLE_TELEMETRY` and `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`. Claude Code then asked about each call without saying why. The mod now shows the cause and the fix. [Troubleshooting](docs/install.md#auto-mode-cannot-judge-a-call-in-the-code).
 
 ## 0.5.5 (2026-12-27)
 

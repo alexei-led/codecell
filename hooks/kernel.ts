@@ -1,5 +1,6 @@
 import type { Child, EngineInterface, PluginOptions } from 'claude-code'
 import type { Language } from '../types'
+import type { Names } from './literals'
 
 export type Kernel = {
   token: Child
@@ -13,6 +14,8 @@ export type Kernel = {
   root: string
   /** Which interpreter it is, as it said when it started. */
   runtime?: { version: string; path?: string }
+  /** What reviewed code has set variables to, as far as it spells that out. */
+  names: Names
   isStoppedByUser?: boolean
   /** It did not answer a stop, which ended it. */
   isKilled?: boolean
@@ -135,6 +138,7 @@ export async function openKernel(
     sandbox,
     root,
     agentId,
+    names: new Map(),
   }
 
   try {

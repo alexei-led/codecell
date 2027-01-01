@@ -1,5 +1,4 @@
-import type { Register } from 'claude-code'
-import { autoModeNotice } from './automode'
+import type { EngineInterface, Register } from 'claude-code'
 import { dropJobs, reportLost, setTurn } from './background'
 import { drawBand } from './band'
 import { steerBash } from './bash'
@@ -7,7 +6,7 @@ import { drawCall, forgetVerbose } from './card'
 import { callCode, runCode, type Setup } from './code'
 import { ALIAS, ARGUMENT_HINT, NAME, runCommand, suggestions } from './command'
 import { listJobs } from './jobs'
-import { readSandbox } from './kernel'
+import { describe, readSandbox } from './kernel'
 import { readLevel } from './levels'
 import { readLimits } from './limits'
 import {
@@ -20,12 +19,37 @@ import {
   setSandbox,
   stopClock,
 } from './live'
+import { oldNameNotice } from './notice'
 import { drawPane, PANE, pressKey, restorePane, setFocused } from './pane'
 import { dropMain, endTurn } from './pool'
+import { judge } from './review'
 import { findRuntimes } from './runtimes'
 import { codeTool, TOOL } from './tool'
 import { save } from './usage'
 import { check, forgetRuntimes, setOptions } from './versions'
+
+const reasonOf = ({ message }: { message?: string }) => message ?? 'no reason'
+
+/**
+ * Registers the tool, or again if what is here has changed: a new text empties the prompt
+ * cache. Not added in a tool.list hook: auto mode's server judges no such tool.
+ */
+async function registerTool($: EngineInterface, setup: Setup, when: string) {
+  const { options, limits } = setup
+  const runtimes = await findRuntimes($, options).catch(() => '')
+
+  if (runtimes === setup.runtimes) return
+  try {
+    await $.tool.register(codeTool(limits, when, runtimes))
+    setup.runtimes = runtimes
+    setup.isMissing = false
+  } catch (error) {
+    // Refused again, the tool stays as it was.
+    setup.isMissing = setup.runtimes === undefined
+    if (setup.isMissing)
+      $.ui.toast(`Claude Code did not take the Code tool: ${describe(error)}`)
+  }
+}
 
 /** What the mod hooks. Each hook's work is in the module it names. */
 export const register: Register = (on, options) => {
@@ -35,10 +59,9 @@ export const register: Register = (on, options) => {
 
   setOptions(options)
 
-  // Looked up once for a conversation: a tool text that changes empties the prompt cache.
-  let runtimes: Promise<string> | undefined
+  // After a /clear or a /resume, until the tool's text is checked again.
+  let isStale = false
 
-  // Added to the list rather than registered, so its name has no mcp__ prefix.
   on('tool.list', async ($, e, next) => {
     const listed = await next(e)
 
@@ -46,9 +69,7 @@ export const register: Register = (on, options) => {
 
     setSandbox((await readSandbox($)) !== undefined)
     await publish($)
-    // A hook that throws is skipped, and the tool would be gone.
-    runtimes ??= findRuntimes($, options).catch(() => '')
-    return { value: [...listed.value, codeTool(limits, when, await runtimes)] }
+    return listed
   })
 
   // The engine lets no mod run a tool under a teammate or a workflow's agent, so they
@@ -65,13 +86,24 @@ export const register: Register = (on, options) => {
   }).catch((_, e, next) => (e.agentId ? { isOffered: false } : next(e)))
 
   on('tool.call', { tool: TOOL }, ($, e, next) => callCode($, e, next)).catch(
-    // Without an answer here, the engine would run the call without the hook.
-    (_, _e, next) => ({ deny: `The call failed: ${next.error.message ?? 'no reason'}` }),
+    // Without an answer here, the engine would run the call without the hook. Once the
+    // code has run, its result stands.
+    (_, e, next) =>
+      next.called ? next(e) : { deny: `The call failed: ${reasonOf(next.error)}` },
   )
 
-  on('tool.run', { tool: TOOL }, ($, e, next) => runCode($, e, next, setup))
+  on('tool.judge', judge)
+
+  on('tool.run', { tool: TOOL }, ($, e, next) => runCode($, e, next, setup)).catch(
+    // Else the model reads that no hook answered.
+    (_, _e, next) => ({ deny: `The call failed: ${reasonOf(next.error)}` }),
+  )
 
   on('session.start', async ($, e, next) => {
+    setup.isInteractive = e.isInteractive
+    // First: whatever fails below, the tool is there.
+    await registerTool($, setup, when)
+
     const command = {
       name: NAME,
       description: 'Code pane: what runs, versions and options',
@@ -87,21 +119,12 @@ export const register: Register = (on, options) => {
     await forgetRuntimes($)
     // The pane stays open over a reload, which the change of an option makes.
     if ((await $.ui.panes().catch(() => [])).some(({ id }) => id === PANE)) void check($)
-    setup.isInteractive = e.isInteractive
     await reportLost($, await restore($))
     await restorePane($, options)
     setSandbox((await readSandbox($)) !== undefined)
-    setNotice(await autoModeNotice($))
+    setNotice(await oldNameNotice($))
     await publish($)
     return next(e)
-  })
-
-  on('state.set', { plugin: 'engine', key: 'mode' }, async ($, e, next) => {
-    const set = await next(e)
-
-    setNotice(await autoModeNotice($, String(e.value)))
-    await publish($)
-    return set
   })
 
   on('command.run', { command: NAME }, ($, e) => runCommand($, e, options))
@@ -119,6 +142,10 @@ export const register: Register = (on, options) => {
 
   // A problem stays until the user's next prompt, not a job's message.
   on('prompt.submit', async ($, e, next) => {
+    if (isStale) {
+      isStale = false
+      await registerTool($, setup, when)
+    }
     if (['composer', 'bridge', 'sdk'].includes(e.origin.kind)) {
       clearProblem()
       await publish($)
@@ -130,7 +157,8 @@ export const register: Register = (on, options) => {
   on('session.end', async ($, e, next) => {
     if (e.reason === 'clear' || e.reason === 'resume') {
       forget()
-      runtimes = undefined
+      // The next one can be in another folder, and session.start does not come again.
+      isStale = true
       await Promise.all([dropJobs($), dropMain($)])
     }
     return next(e)

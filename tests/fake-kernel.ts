@@ -1,7 +1,6 @@
 import type { AgentInfo, ChildPiece, On } from 'claude-code'
 import { type Engine, mock } from 'claude-code/testing'
-
-const TOOL = 'Code'
+import { TOOL } from '../hooks/tool'
 
 // There at run time; the engine's types, which hooks are checked against, lack it.
 declare function setTimeout(done: () => void, ms: number): void
@@ -54,6 +53,8 @@ export function fakeKernel(on: On, tool: string, input: Record<string, unknown>)
   }
   const opened: ('in sandbox' | 'free')[] = []
   const timeouts: number[] = []
+  /** The tool's text, each time the mod registered it. */
+  const registered: string[] = []
   // One per child: closing one must not end another's read.
   type Pipe = { lines: (string | undefined)[]; wake: () => void }
   const pipes = new Map<unknown, Pipe>()
@@ -64,6 +65,10 @@ export function fakeKernel(on: On, tool: string, input: Record<string, unknown>)
   // What the engine does beneath the mod.
   on('turn.complete', () => ({ text: '' }))
   on('session.start', () => ({ cwd: '/' }))
+  on('tool.register', (_, e) => {
+    registered.push(e.description)
+    return { value: { tool: TOOL } }
+  })
   on('session.end', () => ({ sessionId: 's1' }))
   on('session.root', () => ({ value: session.root }))
   on('settings.read', () => ({ value: { sandbox: { ...sandbox } } }))
@@ -148,7 +153,7 @@ export function fakeKernel(on: On, tool: string, input: Record<string, unknown>)
     return { value: piece }
   })
 
-  return { sandbox, session, call, process, opened, timeouts, clock }
+  return { sandbox, session, call, process, opened, timeouts, registered, clock }
 }
 
 /** The usage records the mod appends, as the lines it writes. */
@@ -182,6 +187,10 @@ export const endTurn = ($: Engine, reason: 'answer' | 'aborted', agentId?: strin
     reason,
     agentId,
   })
+
+/** The model's call of the tool, through its permission check. */
+export const callTool = ($: Engine, tool_use_id: string, code = 'x') =>
+  $.tool.call({ tool: TOOL, tool_use_id, code } as never)
 
 export const runCell = (
   $: Engine,

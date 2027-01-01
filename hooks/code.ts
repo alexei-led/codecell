@@ -7,10 +7,12 @@ import { runCell } from './cell'
 import type { Job } from './jobs'
 import { describe, type Kernel, lastWords, readSandbox } from './kernel'
 import { type Limits, limitFor } from './limits'
+import { literalsOf } from './literals'
 import { keep, publish, setRunning } from './live'
-import { acquire, drop, keyOf, LANGUAGES, takeLost } from './pool'
+import { acquire, drop, isBusy, keyOf, LANGUAGES, takeLost } from './pool'
+import { forgetReview, isReviewed } from './review'
 import { titleOf } from './text'
-import { TOOL } from './tool'
+import type { CodeInput, TOOL } from './tool'
 import { errorKind, inner, outcomeOf, record, save, type Usage } from './usage'
 
 type CallHook = Parameters<MatchedHook<'tool.call', { tool: typeof TOOL }>>
@@ -23,9 +25,13 @@ export type Setup = {
   broken: Set<Language>
   /** False under `claude -p` and the SDK. */
   isInteractive: boolean
+  /** The engine did not take the tool. */
+  isMissing?: boolean
+  /** What the tool's text says is here. */
+  runtimes?: string
 }
 
-// One call, from the tool.call around it to tool.run. Calls come one at a time.
+// One call, from the tool.call around it to tool.run.
 type Run = {
   /** The model's tool_use_id: the call's row. */
   id: string
@@ -35,12 +41,13 @@ type Run = {
   tally?: Tally
   isJob?: boolean
 }
+// By the model's tool_use_id, which both hooks get.
 const runs = new Map<string, Run>()
 
 function noStart({ broken }: Setup, language: Language, why: string) {
   broken.add(language)
   return {
-    deny: `${language} did not start: ${why}. Use the other language or Bash for this session. The user can change the ${language === 'ts' ? 'Bun' : 'Python'} command in the codecell options.`,
+    deny: `${language} did not start: ${why}. Try once more. If that fails too, use the other language or Bash for this step. The user can change the ${language === 'ts' ? 'Bun' : 'Python'} command in the codecell options.`,
   }
 }
 
@@ -51,7 +58,7 @@ function problemIn({
   language = 'python',
   background,
   reset,
-}: CallHook[1]): string | undefined {
+}: CodeInput): string | undefined {
   if (typeof code !== 'string') return '"code" is missing: the source to run.'
   if (!LANGUAGES.includes(language)) return 'language is "python" or "ts".'
   if (typeof (title ?? '') !== 'string') return 'title is a string.'
@@ -60,40 +67,28 @@ function problemIn({
   return undefined
 }
 
-/**
- * The model's call. Auto mode's server gives no verdict on the model's call of an
- * added tool, which refuses it. Made as the agent's call, it gets the local
- * classifier. Rules, settings hooks and the dialog hold as they do for the model's call.
- */
+/** The model's call, around its permission check and tool.run: refuses, counts, explains. */
 export async function callCode($: CallHook[0], e: CallHook[1], next: CallHook[2]) {
   if (next.origin.plugin !== 'engine') return next(e)
 
-  const { title, code, language = 'python', timeout, background, reset, agentId } = e
-  const problem = problemIn(e)
+  const input = e as unknown as CodeInput
+  const { title, code, language = 'python' } = input
+  const { agentId } = e
+  const problem = problemIn(input)
 
   if (problem) return { deny: problem }
 
-  const key = keyOf(agentId, language)
   const startedAt = Date.now()
-
   const run: Run = { id: e.tool_use_id, usage: {} }
 
-  runs.set(key, run)
+  runs.set(run.id, run)
 
-  const ran = await $.agent
-    .call(
-      {
-        tool: TOOL,
-        input: { title, code, language, timeout, background, reset },
-        agentId,
-      },
-      { signal: next.signal },
-    )
-    // A hook's refusal rejects. Thrown on, the engine would run the call without this hook.
+  const ran = await next(e)
+    // So that a call that ends this way is recorded too.
     .catch(error => ({ deny: describe(error) }))
-    // A later tool.run without this hook around it starts its own.
     .finally(() => {
-      if (runs.get(key) === run) runs.delete(key)
+      runs.delete(run.id)
+      forgetReview(run.id)
     })
   const endedAt = Date.now()
   const waitMs = (run.startedAt ?? endedAt) - startedAt
@@ -104,7 +99,7 @@ export async function callCode($: CallHook[0], e: CallHook[1], next: CallHook[2]
   if (run.isJob) run.usage.waitMs = waitMs
   else {
     const usage: Usage = {
-      tool: TOOL,
+      tool: 'Code',
       language,
       codeChars: code.length,
       outputChars: text.length,
@@ -131,9 +126,13 @@ export async function callCode($: CallHook[0], e: CallHook[1], next: CallHook[2]
   if (!next.signal.aborted) await publish($)
   await save($)
 
-  if (ran.deny !== undefined) return { deny: await explain($, ran.deny) }
-  if (ran.isError) return { deny: text || 'the call failed' }
-  return { result: ran.result, context: ran.context }
+  // A refusal by a rule, auto mode or the user comes as an error. An error of code that
+  // ran is its own, whatever its text.
+  if (run.startedAt || (ran.deny === undefined && !ran.isError)) return ran
+
+  const said = await explain($, text || 'the call failed')
+
+  return said === text ? ran : { deny: said }
 }
 
 /** The call has passed the permission check: runs it, or starts it as a job. */
@@ -144,11 +143,20 @@ export async function runCode(
   setup: Setup,
 ) {
   const { options, limits, isInteractive } = setup
-  const { code, language = 'python', timeout, background, reset, agentId } = e
+  const input = e as unknown as CodeInput
+  const { code, language = 'python', timeout, background, reset } = input
+  const { agentId } = e
+  // Again: a hook can have changed the input since.
+  const problem = problemIn(input)
+
+  if (problem) return { deny: problem }
+
   const key = keyOf(agentId, language)
+
   const sandbox = await readSandbox($)
-  const run: Run = runs.get(key) ?? { id: e.tool_use_id, usage: {} }
+  const run: Run = runs.get(e.tool_use_id) ?? { id: e.tool_use_id, usage: {} }
   const startedAt = Date.now()
+  const canCover = isReviewed(run.id, code)
 
   run.startedAt = startedAt
   run.usage.isSandboxed = sandbox !== undefined
@@ -160,12 +168,14 @@ export async function runCode(
       job = await startJob($, options, {
         callId: run.id,
         agentId,
-        title: titleOf(e.title, code),
+        title: titleOf(input.title, code),
         language,
         code,
         startedAt,
         sandbox,
         timeout: limitFor(limits, timeout, true),
+        // A fresh interpreter: it has no variables of earlier code.
+        literals: canCover ? literalsOf(code, language) : undefined,
         usage: run.usage,
       })
     } catch (error) {
@@ -181,6 +191,11 @@ export async function runCode(
     }
   }
 
+  // Code that still runs is what Esc left, and ends for the model's next call. Another
+  // mod's call, which has no run here, must not end it.
+  if (!runs.has(run.id) && isBusy(key))
+    return { deny: `Other code is running in the ${language} interpreter. Try later.` }
+
   let kernel: Kernel
 
   try {
@@ -192,6 +207,7 @@ export async function runCode(
 
   const limit = limitFor(limits, timeout)
   const tally = emptyTally()
+  const literals = canCover ? literalsOf(code, language, kernel.names) : undefined
 
   setup.broken.delete(language)
   run.tally = tally
@@ -199,7 +215,7 @@ export async function runCode(
   if (!agentId)
     setRunning({
       id: run.id,
-      title: titleOf(e.title, code),
+      title: titleOf(input.title, code),
       language,
       startedAt,
       // The interpreter is up: its clock for the limit starts now.
@@ -210,7 +226,7 @@ export async function runCode(
   try {
     // The cell starts first, so that the redraw finds its interpreter busy.
     const [done] = await Promise.all([
-      runCell($, kernel, { code, timeout: limit }, tally, next.signal),
+      runCell($, kernel, { code, timeout: limit }, { tally, literals }, next.signal),
       publish($),
     ])
 

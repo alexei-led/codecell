@@ -1,19 +1,20 @@
-import type { ToolInfo } from 'claude-code'
+import type { ToolSpec } from 'claude-code'
+import type { Language } from '../types'
 import type { Limits } from './limits'
 
-export const TOOL = 'Code'
+const NAME = 'Code'
 
-declare module 'claude-code' {
-  interface BuiltinToolInputs {
-    Code: {
-      title?: string
-      code: string
-      language?: 'python' | 'ts'
-      timeout?: number
-      background?: boolean
-      reset?: boolean
-    }
-  }
+/** The name that the engine gives a registered tool. Rules and hooks go by it. */
+export const TOOL = `mcp__codecell__${NAME}` as const
+
+/** What the model gives. Its types are not checked before the mod gets it. */
+export type CodeInput = {
+  title?: string
+  code: string
+  language?: Language
+  timeout?: number
+  background?: boolean
+  reset?: boolean
 }
 
 // The same text with and without a sandbox: a conversation keeps the one it started with.
@@ -29,7 +30,7 @@ Write terse throwaway code: no comments or wrappers, and print bare values. Quot
 In the code:
 - bash(command) and tool(name, input) run Claude Code tools under the session's permission rules, return text with the structured result in .data, and raise ToolError on a refusal or failure. python: tool("Read", file_path=path).data["file"]["content"]. ts: (await tool("Read", { file_path })).data.file.content. Run independent calls in parallel: ThreadPoolExecutor or Promise.allSettled.
 - batch(commands) runs shell commands in parallel, 8 at once, and returns a result for each with .ok and .code, failed ones too; stop_on_error=True (ts: {stopOnError: true}) starts no more after a failure. bash(command, check=False) (ts: {check: false}) returns a failed command the same way. In parallel: reads and checks. One at a time: edits, git and deploys.
-- Run every shell command with bash(), never with subprocess or os.system: rules and hooks see only bash(). Change files with tool("Read"), then tool("Edit") or tool("Write"), not open(), so the user sees a diff; only for one same change in many files write them directly, then print git diff --stat.
+- Run every shell command with bash(), never with subprocess or os.system: rules and hooks see only bash(). Change files with tool("Read"), then tool("Edit") or tool("Write"), not open(), so the user sees a diff; only one same change in many files, or a new file over 10 KB, write directly, then print git diff --stat. In auto mode a command that the code spells out, as a literal or with constants, needs no check of its own.
 - Permission rules do not see plain code: never use it to read, change or send what a rule or the user has denied, and go through tool() and bash() where a rule may apply. With the sandbox on, its outside writes and network fail: use bash().
 - python runs in the project's uv environment when there is one, ts with its node_modules. Install nothing, and put nothing in the project that the user did not ask for. Temporary files go to tempfile.gettempdir() or os.tmpdir().${runtimes && `\n- ${runtimes}`}
 - Built in: JSON and SQLite; in python also CSV and statistics; in ts also YAML, TOML and Glob. python has json, re, os, glob and Path imported.
@@ -56,11 +57,10 @@ const inputSchema = ({ timeout, maxTimeout, backgroundTimeout }: Limits) => ({
   required: ['language', 'code'],
 })
 
-/** The tool's entry in the list that the model gets. `when`: when to use it. */
-export const codeTool = (limits: Limits, when: string, runtimes = ''): ToolInfo => ({
-  name: TOOL,
+/** What registers the tool. `when`: when to use it. */
+export const codeTool = (limits: Limits, when: string, runtimes = ''): ToolSpec => ({
+  name: NAME,
   description: describeTool(when, runtimes),
-  mcp: false,
   isDeferred: false,
   runsCode: true,
   // Without it an added tool runs unasked. Also in a sandbox: Bash's auto-allow

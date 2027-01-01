@@ -81,6 +81,9 @@ export async function acquire(
   return kernel
 }
 
+/** Whether a cell runs in the interpreter that a call would get. */
+export const isBusy = (key: string) => kernels.get(key)?.isBusy === true
+
 /** Why variables from earlier calls are gone. Told once. */
 export function takeLost(key: string) {
   const reason = lostState.get(key)

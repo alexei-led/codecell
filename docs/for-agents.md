@@ -1,6 +1,6 @@
 # For agents
 
-The mod already tells Claude when to use `Code`: in the description of the tool and, unless [`use`](install.md#use) is `low`, in the system prompt and the Bash description. To get more or less of it, change `use`. The mod also ships the [`code-patterns` skill](../skills/code-patterns/SKILL.md), which Claude loads when a step needs it.
+The mod already tells Claude when to use `Code` (full name `mcp__codecell__Code`): in the description of the tool and, unless [`use`](install.md#use) is `low`, in the system prompt and the Bash description. To get more or less of it, change `use`. The mod also ships the [`code-patterns` skill](../skills/code-patterns/SKILL.md), which Claude loads when a step needs it.
 
 Add a block below only if:
 

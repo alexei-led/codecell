@@ -95,7 +95,7 @@ The level sets the description of `Code`. Except for `low`, it also sets a secti
 | `hint` | runs. A hint follows when the command starts with it                                   |
 | `off`  | nothing                                                                                |
 
-`steer` does not change what Claude is told: for that, set `use`. A hint appears on the first and then on each fifth such command. When `steer` is not `off`, a Bash output over 10,000 characters gets one too, on the first and then on each fifth. Subagents get no refusals and no hints. Neither does a session that cannot run `Code`: a rule denies it, `--tools` leaves it out, or `claude -p` has no allow rule for it.
+`steer` does not change what Claude is told: for that, set `use`. A hint appears on the first and then on each fifth such command. When `steer` is not `off`, a Bash output over 10,000 characters gets one too, on the first and then on each fifth. Subagents get no refusals and no hints. Neither does a session that cannot run `Code`: a rule denies it, `--tools` leaves it out, or under `claude -p` nothing can approve it: no allow rule and no auto mode.
 
 ## Tune
 
@@ -111,43 +111,42 @@ The level sets the description of `Code`. Except for `low`, it also sets a secti
 
 ## Troubleshooting
 
-| Message or symptom                                           | Cause and fix                                                                                                                                                             |
-| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `python did not start: ... No Python found`                  | Install uv or `python3`.                                                                                                                                                  |
-| `ts did not start: bun: command not found`                   | Install Bun, or set the `bun` option to its absolute path.                                                                                                                |
-| `Auto mode couldn't check this action` for every `Code` call | An environment variable. See [below](#auto-mode-asks-about-every-code-call).                                                                                              |
-| `auto mode cannot determine the safety of Code`, each time   | The gateway does not serve the reviewer model. See [below](#auto-mode-cannot-determine-the-safety-of-code).                                                               |
-| Prompts or `refused` for each call                           | `Code` needs an allow rule, your approval or the auto mode classifier, in a sandbox too. See [Permissions](permissions.md).                                               |
-| Variables are gone                                           | Esc in TypeScript, a reset, a changed option or sandbox setting, a new project folder, a reload or a process exit. See [lifetime](how-it-works.md#lifetime-of-variables). |
-| The interpreter does not start with the sandbox on           | The sandbox is not available on this machine. Fix the sandbox, or turn the setting off.                                                                                   |
-| Writes or network fail in code                               | The sandbox limits the interpreter. Use `bash()` for that step.                                                                                                           |
+| Message or symptom                                            | Cause and fix                                                                                                                                                             |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `python did not start: ... No Python found`                   | Install uv or `python3`.                                                                                                                                                  |
+| `ts did not start: bun: command not found`                    | Install Bun, or set the `bun` option to its absolute path.                                                                                                                |
+| `safety check cannot judge this call`, for a call in the code | Auto mode got no verdict. See [below](#auto-mode-cannot-judge-a-call-in-the-code).                                                                                        |
+| `auto mode cannot determine the safety of`, each time         | The gateway does not serve the reviewer model. See [below](#auto-mode-cannot-determine-the-safety-of-a-call).                                                             |
+| `The Code tool is now mcp__codecell__Code`                    | A rule or hook matcher in your settings has the name from before 0.7.0. Write `mcp__codecell__Code` there.                                                                |
+| `that agent has no tool named`                                | The code of a subagent has only the tools of that subagent. Add the tool to its `tools` list.                                                                             |
+| Prompts or `refused` for each call                            | `Code` needs an allow rule, your approval or auto mode, in a sandbox too. See [Permissions](permissions.md).                                                              |
+| Variables are gone                                            | Esc in TypeScript, a reset, a changed option or sandbox setting, a new project folder, a reload or a process exit. See [lifetime](how-it-works.md#lifetime-of-variables). |
+| The interpreter does not start with the sandbox on            | The sandbox is not available on this machine. Fix the sandbox, or turn the setting off.                                                                                   |
+| Writes or network fail in code                                | The sandbox limits the interpreter. Use `bash()` for that step.                                                                                                           |
 
-### Auto mode asks about every `Code` call
+### Auto mode cannot judge a call in the code
 
-Claude Code's server does not check a call of a tool that a mod adds, so Claude Code checks it with a request of its own. Some environment variables stop that. Then Claude Code asks you about each `Code` call and each `bash()` or `tool()` in it, with `Auto mode couldn't check this action, so it needs your approval`. Where nobody can answer, as under `claude -p`, it refuses with `safety check cannot judge this call`.
+`safety check cannot judge this call` is no refusal: auto mode came to no verdict, so the call did not run. The mod tries such a call once more by itself.
 
-Seen on Claude Code 2.1.358, with the variable set to `1`:
+It happens to calls with run-time data, which auto mode [reviews by themselves](permissions.md#auto-mode), when Claude Code's own review requests are off. Then the model has to repeat the call for the review. That takes longer, and a long text can come back changed. These variables turn the requests off, seen on Claude Code 2.1.358 with the value `1`:
 
 | Variable                                   | Direct to Anthropic | Through one gateway (`ANTHROPIC_BASE_URL`) |
 | ------------------------------------------ | ------------------- | ------------------------------------------ |
-| `DO_NOT_TRACK`                             | Fails               | Fails                                      |
-| `DISABLE_TELEMETRY`                        | Fails               | Works                                      |
-| `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` | Fails               | Works                                      |
+| `DO_NOT_TRACK`                             | Off                 | Off                                        |
+| `DISABLE_TELEMETRY`                        | Off                 | On                                         |
+| `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` | Off                 | On                                         |
 
-In auto mode the mod keeps a line under the prompt while it sees such a variable, and adds the cause to a refusal. A permission dialog hides that line.
+What helps:
 
-To fix it:
+1. Spell commands out in the code, as literals or with constants. They need no review of their own.
+2. Write a long generated file with plain code, not with `tool("Write")`.
+3. Start Claude Code without the variable: `env -u DO_NOT_TRACK claude --resume`. A running session keeps the environment that it started with. To keep another tool's telemetry off, set the variable for that command only (`DO_NOT_TRACK=1 some-tool`).
 
-1. Find the variable. In the session, type `!echo "$DO_NOT_TRACK $DISABLE_TELEMETRY $CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"`.
-2. Find what sets it: your shell files, `env` in a Claude Code `settings.json`, a launch script, or instructions that tell an agent to export it before it starts other agents.
-3. To keep another tool's telemetry off, set the variable for that command only (`DO_NOT_TRACK=1 some-tool`), or use the tool's own setting.
-4. Quit, and start Claude Code without the variable: `env -u DO_NOT_TRACK claude --resume`. A running session keeps the environment that it started with.
+Do not add an [allow rule](permissions.md#the-three-paths) for the tool to get past this: all of its plain code then runs with no review, and each call in it is reviewed by itself.
 
-Do not allow `Code` to get past the prompts: an [allow rule](permissions.md#the-three-paths) lets all of its plain code run with no check.
+### Auto mode cannot determine the safety of a call
 
-### Auto mode cannot determine the safety of `Code`
-
-`<model> is temporarily unavailable, so auto mode cannot determine the safety of Code right now` means that the review request failed. It can be an outage: try again. If it returns on every retry behind a gateway (`ANTHROPIC_BASE_URL`), the gateway does not serve the reviewer model. Bash can still work, because the server reviews it.
+`<model> is temporarily unavailable, so auto mode cannot determine the safety of Bash right now` means that the review request failed. It can be an outage: try again. If it returns on every retry behind a gateway (`ANTHROPIC_BASE_URL`), the gateway does not serve the reviewer model. The script itself and Claude's own Bash calls can still work, because the server reviews them.
 
 Claude Code [reviews with Sonnet 5 by default](https://code.claude.com/docs/en/permission-modes), then tries the model of the session. A router alias such as `my-router-auto` can fail there, although it answers your prompts.
 
