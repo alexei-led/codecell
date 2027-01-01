@@ -137,8 +137,8 @@ def architecture(theme):
         720,
         740,
         theme,
-        "Architecture: the model calls Code. The mod passes the call through Claude Code's permission check, "
-        "runs it in an interpreter process, and sends tool calls in the code back through the same check.",
+        "Architecture: the model calls Code. Claude Code checks the call. The mod "
+        "runs it in an interpreter process, and sends tool calls in the code back through the same rules.",
     )
     s.card(60, 20, 600, 66, "Model", ["writes one script, reads one result"], "model")
 
@@ -151,18 +151,16 @@ def architecture(theme):
         for i, value in enumerate(lines):
             s.text(56, y + 50 + i * 21, value, 14.5, "ink")
 
-    hook(170, 66, "mod · tool.call", ["calls Code again with $.agent.call"])
-    s.rect(40, 260, 440, 66, "box", "ink")
-    s.text(260, 288, "Permission check", 17, "ink", "middle", 700)
-    s.text(260, 310, "rules · hooks · classifier or dialog", 14, "muted", "middle")
+    s.rect(40, 200, 440, 90, "box", "ink")
+    s.text(260, 238, "Permission check", 17, "ink", "middle", 700)
+    s.text(260, 264, "rules · hooks · auto mode or dialog", 14, "muted", "middle")
     hook(
         350,
         126,
         "mod · tool.run",
-        ["sends the code to the interpreter", "runs each tool() and bash() call", "with $.agent.call: same checks"],
+        ["sends the code to the interpreter", "runs each tool() and bash() call", "with $.agent.call: same rules"],
     )
-    s.line([(260, 236), (260, 258)], "mod")
-    s.line([(260, 326), (260, 348)], "mod")
+    s.line([(260, 290), (260, 348)], "mod")
 
     s.rect(550, 170, 130, 306, "tool_bg", "tool")
     s.text(615, 202, "Tools", 17, "tool", "middle", 700)
@@ -175,7 +173,7 @@ def architecture(theme):
     s.text(515, 404, "call", 13, "muted", "middle")
     s.text(515, 461, "result", 13, "muted", "middle")
 
-    s.line([(150, 86), (150, 168)], "model")
+    s.line([(150, 86), (150, 198)], "model")
     s.step(150, 107, 1)
     s.text(170, 112, "Code({ code })", 14, "ink", mono=True)
     s.line([(515, 350), (515, 88)], "model")
@@ -238,8 +236,8 @@ def permissions(theme):
     down(172, 198, "no")
     gate(
         200,
-        "Allow rule, classifier or you",
-        "auto mode: classifier. Other modes: dialog",
+        "Allow rule, auto mode or you",
+        "auto mode reviews the whole script",
     )
     out(231, "no", "stop")
     side(200, "Refused", "", "stop")
@@ -259,7 +257,7 @@ def permissions(theme):
     s.rect(20, 514, 340, 92, "box", "ink")
     s.text(190, 542, "Permission check", 16.5, "ink", "middle", 700)
     s.text(190, 566, "deny rules · allow rules", 14, "muted", "middle")
-    s.text(190, 588, "classifier or dialog", 14, "muted", "middle")
+    s.text(190, 588, "dialog, or auto mode for new data", 14, "muted", "middle")
     s.line([(100, 606), (100, 656)], "run")
     s.text(110, 636, "allowed", 14, "muted")
     s.line([(280, 606), (280, 656)], "stop")
@@ -483,9 +481,9 @@ def hero(theme):
 STEP = 2.8
 FLOW = [
     ("Claude writes one script", "model", [(190, 133), (232, 133)]),
-    ("Claude Code checks it: deny rules, then an allow rule, the classifier or you", "tool", [(380, 133), (422, 133)]),
+    ("Claude Code checks it: deny rules, then an allow rule, auto mode or you", "tool", [(380, 133), (422, 133)]),
     ("It runs in an interpreter that keeps its variables", "run", [(530, 133), (530, 133)]),
-    ("Each tool() and bash() in it passes the same check", "mod", [(638, 115), (682, 115), (682, 151), (638, 151)]),
+    ("Each tool() and bash() in it passes the same rules", "mod", [(638, 115), (682, 115), (682, 151), (638, 151)]),
     ("Only what the script prints goes back to Claude", "model", [(530, 210), (530, 262), (105, 262), (105, 212)]),
 ]
 
@@ -496,7 +494,7 @@ def flow(theme):
         372,
         theme,
         "One Code call. Claude writes a script. Claude Code checks it. An interpreter runs it and keeps "
-        "its variables. Each tool call in the script passes the same check. Only the printed text goes back.",
+        "its variables. Each tool call in the script passes the same rules. Only the printed text goes back.",
     )
     total = STEP * len(FLOW)
 
@@ -513,7 +511,7 @@ def flow(theme):
 
     stations = [
         (20, 170, "model", "Claude", ["writes a script,", "reads one result"]),
-        (232, 148, "tool", "Check", ["rules · classifier", "or your yes"]),
+        (232, 148, "tool", "Check", ["rules · auto mode", "or your yes"]),
         (422, 216, "run", "Interpreter", ["Python or TypeScript", "variables stay"]),
         (682, 138, "mod", "Tools", ["Read · Bash", "Edit · MCP"]),
     ]

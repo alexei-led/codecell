@@ -1,12 +1,12 @@
 flowchart TD
     A[Model calls Code] --> B{Deny rule or hook for Code?}
     B -- yes --> X[Refused: code does not run]
-    B -- no --> D{Allow rule, auto mode classifier, or your approval in the dialog}
+    B -- no --> D{Allow rule, auto mode, or your approval in the dialog}
     D -- no --> X
     D -- yes --> R[The code runs]
     R --> E[tool or bash call in the code]
     E --> F[Made as the agent's own call: $.agent.call]
-    F --> G{Deny rules, allow rules, classifier or dialog}
+    F --> G{Deny rules, allow rules, dialog, or auto mode for what the code does not spell out}
     G -- allowed --> H[Tool runs, result goes to the code]
     G -- refused --> J[ToolError, the code can catch it]
     R --> K["Plain code: open(), subprocess, fetch. No permission check"]

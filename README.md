@@ -70,10 +70,10 @@ Each call is also a card in the transcript, with its title, code and output:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/flow-dark.svg">
-  <img alt="Claude writes one script. Claude Code checks it. An interpreter runs it and keeps its variables. Each tool call in the script passes the same check. Only the printed text goes back to Claude." src="docs/assets/flow-light.svg" width="840">
+  <img alt="Claude writes one script. Claude Code checks it. An interpreter runs it and keeps its variables. Each tool call in the script passes the same rules. Only the printed text goes back to Claude." src="docs/assets/flow-light.svg" width="840">
 </picture>
 
-<!-- Animation in five steps: (1) Claude writes one script, (2) Claude Code checks it: deny rules, then an allow rule, the classifier or you, (3) it runs in a Python or TypeScript interpreter that keeps its variables, (4) each tool() and bash() in it passes the same check, (5) only what the script prints goes back to Claude. A sketch, not a measurement. -->
+<!-- Animation in five steps: (1) Claude writes one script, (2) Claude Code checks it: deny rules, then an allow rule, auto mode or you, (3) it runs in a Python or TypeScript interpreter that keeps its variables, (4) each tool() and bash() in it passes the same rules, (5) only what the script prints goes back to Claude. A sketch, not a measurement. -->
 
 ## When to use it
 
@@ -81,24 +81,24 @@ Each call is also a card in the transcript, with its title, code and output:
 | ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
 | You want Python (your uv environment) or TypeScript on Bun | JavaScript is enough and [Code Mode](https://code.claude.com/docs/en/code-mode) starts for you: it is built in |
 | Data must stay in variables across calls                   | The task is one plain command: use Bash                                                                        |
-| You want the sandbox around the script itself              | You want one review for each script, not for each tool call                                                    |
+| You want the sandbox around the script itself              | You want one review for each script, whatever data its calls use                                               |
 
 In our small test, `Code` showed no saving in total tokens, cost, time or accuracy. It put about half as much tool output into the conversation. See [the measurement](docs/code-mode.md#our-measurement).
 
 ## Compared with Code Mode
 
-|                      | Code Mode (experimental, built in) | codecell (this mod)                                                                              |
-| -------------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------ |
-| Setup                | An environment variable            | A plugin, plus Python and Bun                                                                    |
-| Languages            | JavaScript                         | Python, TypeScript, JavaScript                                                                   |
-| Project packages     | Not documented                     | uv environment and `node_modules`                                                                |
-| Sandbox              | Shell commands only                | The interpreter too, when `sandbox` is on                                                        |
-| Auto mode            | Reviews each script                | Checks each tool call too. [Has a date risk](docs/permissions.md#auto-mode-and-february-16-2027) |
-| Background work      | Up to 2 hours, auto or bypass mode | 1 hour by default, any mode                                                                      |
-| Gateway or proxy     | **No**                             | **Yes**                                                                                          |
-| Non-Anthropic models | **No**                             | **Yes**                                                                                          |
-| Subagents            | Yes, and agent-team teammates      | Yes, but [not agent-team teammates](docs/guide.md#subagents)                                     |
-| Support              | Anthropic                          | Third party. Tests run on macOS and Linux                                                        |
+|                      | Code Mode (experimental, built in) | codecell (this mod)                                                                                                      |
+| -------------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Setup                | An environment variable            | A plugin, plus Python and Bun                                                                                            |
+| Languages            | JavaScript                         | Python, TypeScript, JavaScript                                                                                           |
+| Project packages     | Not documented                     | uv environment and `node_modules`                                                                                        |
+| Sandbox              | Shell commands only                | The interpreter too, when `sandbox` is on                                                                                |
+| Auto mode            | Reviews each script                | Reviews the script, then calls with run-time data. [Has a date risk](docs/permissions.md#auto-mode-and-february-16-2027) |
+| Background work      | Up to 2 hours, auto or bypass mode | 1 hour by default, any mode                                                                                              |
+| Gateway or proxy     | **No**                             | **Yes**                                                                                                                  |
+| Non-Anthropic models | **No**                             | **Yes**                                                                                                                  |
+| Subagents            | Yes, and agent-team teammates      | Yes, but [not agent-team teammates](docs/guide.md#subagents)                                                             |
+| Support              | Anthropic                          | Third party. Tests run on macOS and Linux                                                                                |
 
 Code Mode cells come from its documentation. We did not run it. [Full comparison](docs/code-mode.md).
 

@@ -55,6 +55,9 @@ export type Call = {
   edited?: string[]
   /** How many commands of the code asked to run outside the sandbox. */
   unsandboxed?: number
+  /** In auto mode: calls that the review of the code covered, and that had their own. */
+  covered?: number
+  checked?: number
 }
 
 /** What the machine has, for the pane and `/codecell runtimes`. */

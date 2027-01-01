@@ -6,7 +6,6 @@ import { addJob, type Job, removeJob, takeJobs } from './jobs'
 import { closeKernel, describe, lastWords, openKernel } from './kernel'
 import { keep, publish } from './live'
 import { clock, ENDINGS } from './text'
-import { TOOL } from './tool'
 import { errorKind, inner, outcomeOf, record, save, type Usage } from './usage'
 
 // The main conversation's turn. A job's message goes into one that runs, and after
@@ -84,8 +83,7 @@ async function deliver($: EngineInterface, job: Job, end: string, output: string
 async function finishJob(
   $: EngineInterface,
   job: Job,
-  timeout: number,
-  usage: Partial<Usage>,
+  { timeout, literals, usage }: Pick<Start, 'timeout' | 'literals' | 'usage'>,
 ) {
   const { kernel, code, title, callId } = job
   const own = conversation
@@ -94,16 +92,16 @@ async function finishJob(
     $,
     kernel,
     { code, timeout },
-    tally,
+    { tally, literals },
     new AbortController().signal,
   )
   const runMs = Date.now() - job.startedAt
   const outcome = outcomeOf(done, kernel)
   const output = done?.output.trimEnd() || lastWords(kernel) || 'No output came through.'
   const by = kernel.isStoppedByUser ? 'the user stopped it' : outcome
-  const end = `Background ${TOOL} ${job.id} ended (${by}) after ${clock(runMs)}.${cutNote(tally)}${refusedNote(tally, output)}`
+  const end = `Background Code ${job.id} ended (${by}) after ${clock(runMs)}.${cutNote(tally)}${refusedNote(tally, output)}`
   const ended: Usage = {
-    tool: TOOL,
+    tool: 'Code',
     codeChars: code.length,
     totalMs: runMs,
     ...usage,
@@ -149,7 +147,7 @@ export async function reportLost($: EngineInterface, jobs: View['jobs']) {
 
   const isTold = await tell(
     $,
-    `The background ${TOOL} runs ${names} ended without output, because the mod was reloaded or the session was closed. Start them again if you need them.`,
+    `The background Code runs ${names} ended without output, because the mod was reloaded or the session was closed. Start them again if you need them.`,
   )
 
   if (!isTold) $.ui.toast(`A reload ended ${names}. Claude was not told.`)
@@ -158,6 +156,8 @@ export async function reportLost($: EngineInterface, jobs: View['jobs']) {
 type Start = Omit<Job, 'id' | 'kernel'> & {
   timeout: number
   sandbox: string | undefined
+  /** What its code spells out, if auto mode reviewed it. */
+  literals?: Set<string>
   /** The call's record, which the job ends. */
   usage: Partial<Usage>
 }
@@ -166,7 +166,7 @@ type Start = Omit<Job, 'id' | 'kernel'> & {
 export async function startJob(
   $: EngineInterface,
   options: PluginOptions,
-  { timeout, sandbox, usage, ...call }: Start,
+  { timeout, sandbox, literals, usage, ...call }: Start,
 ) {
   const { language } = call
   const root = await $.session.root()
@@ -180,6 +180,6 @@ export async function startJob(
   const job = addJob({ ...call, kernel })
 
   usage.language = language
-  void finishJob($, job, timeout, usage).catch(() => {})
+  void finishJob($, job, { timeout, literals, usage }).catch(() => {})
   return job
 }

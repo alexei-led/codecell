@@ -3,9 +3,10 @@ import type { EngineInterface } from 'claude-code'
 const isOn = (value?: string) => /^(1|true|yes|on)$/i.test(value ?? '')
 
 /**
- * The variable that leaves auto mode with no check for a call that a mod makes.
- * Seen on Claude Code 2.1.358: DO_NOT_TRACK with and without a gateway, the other
- * two only without one.
+ * The variable that turns off auto mode's local check of a call that a mod makes, as
+ * bash() and tool() do. Auto mode then has the model repeat the call, which can fail.
+ * Seen on Claude Code 2.1.358: DO_NOT_TRACK with and without a gateway, the other two
+ * only without one.
  */
 async function blocker($: EngineInterface) {
   if (isOn(await $.env.get('DO_NOT_TRACK'))) return 'DO_NOT_TRACK'
@@ -16,27 +17,43 @@ async function blocker($: EngineInterface) {
   return undefined
 }
 
-const advice = (name: string) =>
-  `Auto mode cannot check Code calls while ${name} is set. Unset it and start Claude Code again (claude --resume).`
-
-/** The line to keep under the prompt while the mode is auto, else none. Never throws. */
-export async function autoModeNotice($: EngineInterface, mode?: string) {
-  try {
-    const current = mode ?? (await $.state.get({ plugin: 'engine', key: 'mode' })).value
-    const name = current === 'auto' ? await blocker($) : undefined
-
-    return name && advice(name)
-  } catch {
-    // A warning is never worth a session's start.
-    return undefined
-  }
+/** The permission mode, or undefined when the engine does not say. Never throws. */
+export async function readMode($: EngineInterface) {
+  return $.state.get({ plugin: 'engine', key: 'mode' }).then(
+    ({ value }) => value,
+    () => undefined,
+  )
 }
 
-/** A refusal for a missing safety check gets its likely cause. Never throws. */
+const REVIEWER =
+  'Likely cause: the gateway may not serve the model that auto mode reviews the calls of code with. If a retry fails too, set CLAUDE_CODE_AUTO_MODE_MODEL to the full ID of a Claude model that it serves, such as claude-haiku-5-5, and start Claude Code again (claude --resume). Tell the user.'
+const NO_TOOL =
+  "The code of a subagent has only the subagent's tools, and the `tools` list in its definition lacks this one. Do the step with a tool from that list."
+const NO_VERDICT =
+  'Nobody refused this call: auto mode came to no verdict on it. A command that the code spells out, as a literal or an f-string or template of constants, needs none. Write a long file with plain code.'
+
+/** What to do about a refusal that is not a rule's, the user's or the classifier's. */
+async function adviceOn($: EngineInterface, deny: string) {
+  if (/that agent has no tool named/i.test(deny)) return NO_TOOL
+  // Without a gateway a failed review is an outage, which passes.
+  if (/cannot determine the safety of/i.test(deny))
+    return (await $.env.get('ANTHROPIC_BASE_URL')) ? REVIEWER : undefined
+  if (!isUnjudged(deny)) return undefined
+
+  const name = await blocker($)
+
+  return name
+    ? `${NO_VERDICT} Such checks fail more often while ${name} is set. Tell the user.`
+    : NO_VERDICT
+}
+
+/** Whether auto mode had no verdict on a call, which then did not run. */
+export const isUnjudged = (deny: string) =>
+  /safety check cannot judge this call/i.test(deny)
+
+/** Adds to a refusal what to do about it, where that is known. Never throws. */
 export async function explain($: EngineInterface, deny: string) {
-  if (!/safety check/i.test(deny)) return deny
+  const advice = await adviceOn($, deny).catch(() => undefined)
 
-  const name = await blocker($).catch(() => undefined)
-
-  return name ? `${deny}\n(Likely cause: ${advice(name)} Tell the user.)` : deny
+  return advice ? `${deny}\n(${advice})` : deny
 }

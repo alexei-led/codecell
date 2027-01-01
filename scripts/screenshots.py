@@ -100,7 +100,7 @@ class Session:
             "--strict-mcp-config",
             "--permission-mode",
             "default",
-            "--allowed-tools=Code",
+            "--allowed-tools=mcp__codecell__Code",
             "--plugin-dir",
             str(ROOT),
         ]

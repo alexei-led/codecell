@@ -10,29 +10,29 @@
 | --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | It starts for you and JavaScript is enough          | You want Python, or your project's packages                                                                                               |
 | You want no install and support from Anthropic      | You want the sandbox around the script itself                                                                                             |
-| Auto mode speed matters: one review for each script | You want a check for each tool call in auto mode                                                                                          |
+| Auto mode speed matters: one review for each script | You want calls with run-time data reviewed too                                                                                            |
 | You need Windows or long background work (2 h)      | You connect through a gateway or proxy, or use a non-Anthropic or older model. [Code Mode does not run there](#gateways-and-other-models) |
 
 ## Comparison
 
-|                     | Code Mode                                                                                     | codecell                                                                                                                |
-| ------------------- | --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| Enable              | `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1`, then confirm once. A project's settings cannot set it | Install the plugin from its marketplace. Needs uv or `python3`, Bun for TypeScript                                      |
-| Status              | "experimental and off by default. It may change or be removed in any release"                 | Experimental mod, tested on macOS and Linux                                                                             |
-| Languages           | JavaScript                                                                                    | Python, TypeScript, JavaScript                                                                                          |
-| Project packages    | Not documented                                                                                | uv environment, `node_modules`. Installs nothing                                                                        |
-| State between calls | Yes                                                                                           | Yes, one interpreter per language                                                                                       |
-| Foreground limit    | 10 minutes                                                                                    | 120 s by default, 600 s at most, both configurable. Waits for tool calls do not count                                   |
-| Background          | Up to 2 hours, auto or `bypassPermissions` mode                                               | 3600 s by default, any mode, subagents too                                                                              |
-| Esc                 | Stops the code. Changes from finished calls stay                                              | Stops the code. Python keeps variables. TypeScript loses them                                                           |
-| Sandbox             | Shell commands of the code only. The JavaScript runs outside                                  | The interpreter too, when `sandbox` is on. When off, plain code is not checked                                          |
-| Tool call rules     | `deny` and `ask` rules and hooks apply under the tool's name                                  | The same for `bash()` and `tool()`. Not for `open()` or `subprocess`                                                    |
-| Auto mode           | Reviews each piece of code, not each tool call. Does not see run-time values                  | Checks the script and each tool call too, also in a sandbox. [Date risk](permissions.md#auto-mode-and-february-16-2027) |
-| Models              | Opus 5.5, Sonnet 5.5, Haiku 5.5, Fable 5.2 or later                                           | No model check. [Tested with a non-Anthropic one](#gateways-and-other-models)                                           |
-| Providers           | Claude subscription, Console, Bedrock, Vertex, Foundry. **Not through a gateway**             | The same, **and through a gateway or proxy**                                                                            |
-| Surfaces            | Interactive terminal session                                                                  | Ran in the terminal and `claude -p`                                                                                     |
-| Subagents           | Yes, add `REPL` to the `tools` list. Agent-team teammates too                                 | Yes, add `Code` to the `tools` list. Not in agent-team teammates. [Details](guide.md#subagents)                         |
-| What you see        | Tool calls and diffs. Code under `Ctrl+O`                                                     | A card with title, output and facts. Code after a click                                                                 |
+|                     | Code Mode                                                                                     | codecell                                                                                                                                                    |
+| ------------------- | --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Enable              | `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1`, then confirm once. A project's settings cannot set it | Install the plugin from its marketplace. Needs uv or `python3`, Bun for TypeScript                                                                          |
+| Status              | "experimental and off by default. It may change or be removed in any release"                 | Experimental mod, tested on macOS and Linux                                                                                                                 |
+| Languages           | JavaScript                                                                                    | Python, TypeScript, JavaScript                                                                                                                              |
+| Project packages    | Not documented                                                                                | uv environment, `node_modules`. Installs nothing                                                                                                            |
+| State between calls | Yes                                                                                           | Yes, one interpreter per language                                                                                                                           |
+| Foreground limit    | 10 minutes                                                                                    | 120 s by default, 600 s at most, both configurable. Waits for tool calls do not count                                                                       |
+| Background          | Up to 2 hours, auto or `bypassPermissions` mode                                               | 3600 s by default, any mode, subagents too                                                                                                                  |
+| Esc                 | Stops the code. Changes from finished calls stay                                              | Stops the code. Python keeps variables. TypeScript loses them                                                                                               |
+| Sandbox             | Shell commands of the code only. The JavaScript runs outside                                  | The interpreter too, when `sandbox` is on. When off, plain code is not checked                                                                              |
+| Tool call rules     | `deny` and `ask` rules and hooks apply under the tool's name                                  | The same for `bash()` and `tool()`. Not for `open()` or `subprocess`                                                                                        |
+| Auto mode           | Reviews each piece of code, not each tool call. Does not see run-time values                  | Reviews the script, then only the calls with run-time data. [Details](permissions.md#auto-mode), [date risk](permissions.md#auto-mode-and-february-16-2027) |
+| Models              | Opus 5.5, Sonnet 5.5, Haiku 5.5, Fable 5.2 or later                                           | No model check. [Tested with a non-Anthropic one](#gateways-and-other-models)                                                                               |
+| Providers           | Claude subscription, Console, Bedrock, Vertex, Foundry. **Not through a gateway**             | The same, **and through a gateway or proxy**                                                                                                                |
+| Surfaces            | Interactive terminal session                                                                  | Ran in the terminal and `claude -p`                                                                                                                         |
+| Subagents           | Yes, add `REPL` to the `tools` list. Agent-team teammates too                                 | Yes, add `mcp__codecell__Code` to the `tools` list. Not in agent-team teammates. [Details](guide.md#subagents)                                              |
+| What you see        | Tool calls and diffs. Code under `Ctrl+O`                                                     | A card with title, output and facts. Code after a click                                                                                                     |
 
 ## Gateways and other models
 
@@ -41,7 +41,7 @@ Code Mode runs in neither setup:
 - **Gateway:** its documentation says "You can't use Code Mode through a gateway". We started Claude Code 2.1.358 with Code Mode on and `ANTHROPIC_BASE_URL` set. It said: "Code Mode (experimental) isn't available: it isn't offered yet through a gateway or proxy".
 - **Models:** it lists only Opus 5.5, Sonnet 5.5, Haiku 5.5, Fable 5.2 or later.
 
-codecell is a mod. It adds an ordinary tool and does not look at the provider or the model. So `Code` is there with a gateway that Claude Code can use, and with a model behind it that can call tools.
+codecell is a mod. It registers a tool, as an MCP server does, and does not look at the provider or the model. So `Code` is there with a gateway that Claude Code can use, and with a model behind it that can call tools.
 
 We tested Qwen 3.5 9B through a local Ollama gateway (`ANTHROPIC_BASE_URL`) on December 27, 2026:
 
@@ -50,6 +50,8 @@ We tested Qwen 3.5 9B through a local Ollama gateway (`ANTHROPIC_BASE_URL`) on D
 | `Code` with `bash()`, and variables in the next call | works                                                                                                                                         |
 | `Code` in a subagent                                 | works                                                                                                                                         |
 | Auto mode                                            | does not work. Claude Code's own safety check did not run in that session, so it refused `Bash` and `Code` alike. Use another permission mode |
+
+With 0.7.0 we tested auto mode through a company gateway on January 1, 2027, where Claude Code's server does the review: `Code`, spelled-out calls and calls with run-time data worked with GLM 5.3 Flash and DeepSeek V4.1 Flash.
 
 Other gateways and models can differ. Anthropic [does not support](https://code.claude.com/docs/en/gateways) non-Claude models through a gateway. This is about Claude Code itself, not only the mod.
 

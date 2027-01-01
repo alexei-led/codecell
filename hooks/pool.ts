@@ -59,7 +59,8 @@ export async function acquire(
 ): Promise<Kernel> {
   const key = keyOf(agentId, language)
 
-  // Calls arrive one at a time, so a busy kernel is one an abort left behind.
+  // runCode has refused another mod's call on a busy kernel. The model's own call ends
+  // what runs here: code that an abort left, or another mod's.
   await settleCell($, key)
 
   let kernel = kernels.get(key)
@@ -80,6 +81,9 @@ export async function acquire(
   }
   return kernel
 }
+
+/** Whether a cell runs in the interpreter that a call would get. */
+export const isBusy = (key: string) => kernels.get(key)?.isBusy === true
 
 /** Why variables from earlier calls are gone. Told once. */
 export function takeLost(key: string) {

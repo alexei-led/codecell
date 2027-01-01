@@ -1,13 +1,17 @@
 import { expect, mock, test } from 'claude-code/testing'
 import { emptyTally, refusedNote } from '../hooks/bridge'
 import { settle } from '../hooks/kernel'
+import { readLevel } from '../hooks/levels'
 import { readLimits } from '../hooks/limits'
+import { publish, setNotice } from '../hooks/live'
+import { oldNameNotice } from '../hooks/notice'
 import { findRuntimes } from '../hooks/runtimes'
 import { steer } from '../hooks/steer'
-import { codeTool } from '../hooks/tool'
+import { codeTool, TOOL } from '../hooks/tool'
 import { errorKind } from '../hooks/usage'
 import {
   agent,
+  callTool,
   endTurn,
   fakeKernel,
   runCell,
@@ -15,6 +19,9 @@ import {
   until,
   usageLog,
 } from './fake-kernel'
+
+const PYTHON_INLINE = "python3 -c 'print(1)'"
+const bashCall = { tool: 'Bash', tool_use_id: 'b1', command: PYTHON_INLINE } as const
 
 // $.tool.call would skip deny rules, the dialog and auto mode's classifier.
 test("a call from Python is the agent's own, and a refusal holds", async ($, on) => {
@@ -40,56 +47,56 @@ test("a call from Python is the agent's own, and a refusal holds", async ($, on)
   expect(unchecked).toEqual([])
 })
 
-// The engine skips a hook that throws, and would run the call without it.
-test("a hook's refusal of the model's call holds", async ($, on) => {
-  let isRun = false
+// What a refusal of an inner call tells the model to do.
+for (const [what, variables, refusal, advice] of [
+  [
+    'no verdict',
+    { DO_NOT_TRACK: '1', ANTHROPIC_BASE_URL: 'http://gw' },
+    "Auto mode's safety check cannot judge this call in this session",
+    /spells out.* while DO_NOT_TRACK is set/,
+  ],
+  [
+    'no verdict behind a gateway, which checks with the telemetry off',
+    { DISABLE_TELEMETRY: '1', ANTHROPIC_BASE_URL: 'http://gw' },
+    "Auto mode's safety check cannot judge this call in this session",
+    /spells out(?!.* is set)/,
+  ],
+  [
+    'a tool that the subagent lacks',
+    {},
+    'that agent has no tool named "Edit"',
+    /a tool from that list/,
+  ],
+  ['a real refusal', { DO_NOT_TRACK: '1' }, 'Blocked by classifier', /Blocked.{0,20}$/],
+] as const)
+  test(`the code reads what to do about ${what}`, async ($, on) => {
+    fakeKernel(on, 'Bash', { command: 'x' })
+    mock.env(on, variables)
+    on('agent.call', () => ({ value: { deny: refusal } }))
 
-  on('agent.call', () => ({ deny: 'policy' }))
-  on('tool.call', () => {
-    isRun = true
-    return { result: {} }
+    const said = String((await runCell($)).result)
+
+    expect(said).toContain(refusal)
+    expect(said.split('\n(Refused')[0]?.replaceAll('\n', ' ')).toMatch(advice)
   })
 
-  const { deny } = await $.tool.call({ tool: 'Code', tool_use_id: 't1', code: '1' })
-
-  expect(deny).toMatch(/policy/)
-  expect(isRun).toBe(false)
-})
-
-// DO_NOT_TRACK stops the check everywhere, DISABLE_TELEMETRY not behind a gateway.
-for (const [variables, named] of [
-  [{ DO_NOT_TRACK: '1', ANTHROPIC_BASE_URL: 'http://gw' }, 'DO_NOT_TRACK'],
-  [{ DISABLE_TELEMETRY: '1' }, 'DISABLE_TELEMETRY'],
-  [{ DISABLE_TELEMETRY: '1', ANTHROPIC_BASE_URL: 'http://gw' }, undefined],
-  [{ DO_NOT_TRACK: '0' }, undefined],
+// Claude Code says "temporarily unavailable" also of a model that the gateway never serves.
+for (const [variables, isNamed] of [
+  [{ ANTHROPIC_BASE_URL: 'http://gw' }, true],
+  [{}, false],
 ] as const)
-  test(`auto mode with ${JSON.stringify(variables)} warns of ${named}`, async ($, on) => {
-    const pinned: (string | undefined)[] = []
-    const why = new RegExp(`while ${named} is set`)
+  test(`a failed review with ${JSON.stringify(variables)} ${isNamed ? 'names' : 'does not name'} the variable`, async ($, on) => {
+    const refusal =
+      'some-alias is temporarily unavailable, so auto mode cannot determine the safety of Code right now.'
 
-    fakeKernel(on, 'Bash', {})
     mock.env(on, variables)
-    on('command.register', () => ({ value: { command: 'codecell' } }))
-    on('state.get', { plugin: 'engine', key: 'mode' }, () => ({
-      value: { value: 'auto', version: 1 },
-    }))
-    on('ui.status', (_, e) => {
-      pinned.push(e.text)
-      return { value: undefined }
-    })
-    on('agent.call', () => ({ deny: "auto mode's safety check cannot judge this" }))
+    on('tool.check', () => ({ decision: 'deny', reason: refusal }))
 
-    await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+    const { deny, text } = await $.tool.call({ tool: TOOL, tool_use_id: 't1', code: '1' })
+    const said = deny ?? text
 
-    const { deny } = await $.tool.call({ tool: 'Code', tool_use_id: 't1', code: '1' })
-
-    if (named === undefined) {
-      expect(pinned).toEqual([])
-      expect(deny).not.toMatch(/Likely cause/)
-    } else {
-      expect(pinned).toEqual([expect.stringMatching(why)])
-      expect(deny).toMatch(why)
-    }
+    expect(said).toContain(refusal)
+    expect(/CLAUDE_CODE_AUTO_MODE_MODEL/.test(said ?? '')).toBe(isNamed)
   })
 
 test('the code gets the file with the whole of a long output', async ($, on) => {
@@ -140,7 +147,7 @@ test('what a cell may not ask for is refused before the tool runs', async ($, on
   const cases: [string, Record<string, unknown>, string][] = [
     // `consent` would speak for the user.
     ['Bash', { command: 'ls', consent: 'yes' }, 'not an argument of the tool: consent'],
-    ['Code', { code: '1' }, 'a cell cannot start another cell'],
+    [TOOL, { code: '1' }, 'a cell cannot start another cell'],
     ['@stop', { id: 'job99' }, 'no job job99 is running'],
   ]
 
@@ -312,6 +319,16 @@ test('Code asks for permission, in a sandbox too', () => {
   expect(codeTool(readLimits({}), '').isDestructive).toBe(true)
 })
 
+// The engine cuts a registered tool's text there, and says so only in the debug log.
+test('the tool’s text fits in 4096 characters at every level', () => {
+  const runtimes = 'Available here: python. Not found here: ts (Bun).'
+
+  for (const use of ['low', 'balanced', 'high', 'max'])
+    expect(
+      codeTool(readLimits({}), readLevel({ use }).when, runtimes).description.length,
+    ).toBeLessThanOrEqual(4096)
+})
+
 test('the tool’s text names what is here, and nothing about a lookup that failed', async () => {
   const cases: [(number | 'fails')[], string][] = [
     [[0, 0], 'Available here: python, ts (Bun).'],
@@ -404,22 +421,23 @@ test('after Esc the next call says whether variables were lost', async ($, on) =
     if (isHanging) await new Promise(() => {})
     return { value: { result: {}, text: 'ran' } }
   })
-  for (const [process, isLost] of [
-    [{ loses: false }, false],
-    [{ loses: true }, true],
+  on('tool.check', () => ({ decision: 'allow' }))
+  for (const [id, process, isLost] of [
+    [1, { loses: false }, false],
+    [2, { loses: true }, true],
     // The abort landed before the cell got there, or the code blocks the interpreter.
-    [{ loses: false, hangs: true }, true],
+    [3, { loses: false, hangs: true }, true],
   ] as const) {
     const inCall = new Promise<void>(done => (called = done))
 
     Object.assign(kernel.process, process)
     isHanging = true
     // Never ends, as far as the mod knows.
-    void runCell($).catch(() => {})
+    void callTool($, `${id}a`).catch(() => {})
     await inCall
     isHanging = false
 
-    const next = runCell($)
+    const next = callTool($, `${id}b`)
 
     if (kernel.process.hangs) {
       await sleep(20)
@@ -427,6 +445,151 @@ test('after Esc the next call says whether variables were lost', async ($, on) =
     }
     expect(String((await next).result).includes('variables from earlier')).toBe(isLost)
   }
+})
+
+// A mod's call has no Esc behind it, and the model's code is still at work.
+test("another mod's call does not stop code that runs", async ($, on) => {
+  let answer = () => {}
+  const inCall = new Promise<void>(called => {
+    on('agent.call', async () => {
+      called()
+      await new Promise<void>(done => (answer = done))
+      return { value: { result: {}, text: 'ran' } }
+    })
+  })
+
+  fakeKernel(on, 'Bash', {})
+
+  const first = runCell($)
+
+  await inCall
+  expect((await runCell($)).deny).toMatch(/Other code is running/)
+  answer()
+  expect((await first).result).toBe('ran')
+})
+
+// A held copy that came back changed, or a busy service. Nothing was refused.
+test('a call that auto mode gave no verdict on is made once more', async ($, on) => {
+  const answers: [string[], RegExp, number][] = [
+    [['The safety check cannot judge this call in this session'], /^ran/, 2],
+    [
+      Array(3).fill('The safety check cannot judge this call in this session'),
+      /cannot judge/,
+      2,
+    ],
+    [['Blocked by classifier: it deletes data'], /^Blocked/, 1],
+  ]
+  let denials: string[] = []
+  let calls = 0
+
+  fakeKernel(on, 'Bash', { command: 'x' })
+  on('agent.call', () => {
+    const deny = denials[calls++]
+
+    return { value: deny ? { deny } : { result: {}, text: 'ran' } }
+  })
+  for (const [given, said, made] of answers) {
+    denials = given
+    calls = 0
+    expect(String((await runCell($)).result)).toMatch(said)
+    expect(calls).toBe(made)
+  }
+})
+
+test('a drawing that fails does not cost the result of code that ran', async () => {
+  const fail = () => {
+    throw new Error('no screen')
+  }
+
+  setNotice('a line by the prompt')
+  await publish({ ui: { status: fail }, clock: { every: fail } } as never)
+  setNotice(undefined)
+})
+
+test(
+  'a session without the tool goes on, is told, and keeps Bash for code',
+  { options: { steer: 'deny' } },
+  async ($, on) => {
+    const toasts: string[] = []
+
+    on('tool.register', () => ({ deny: 'the name is taken' }))
+    on('ui.toast', (_, e) => {
+      toasts.push(e.text)
+      return { value: undefined }
+    })
+    on('tool.check', () => ({ decision: 'allow' }))
+    on('tool.call', () => ({ result: {}, text: 'ran' }))
+    on('session.start', () => ({ cwd: '/' }))
+    await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+    expect(toasts).toEqual([expect.stringMatching(/did not take .*the name is taken/)])
+    expect((await $.tool.call(bashCall)).deny).toBe(undefined)
+  },
+)
+
+test('after /clear the tool is registered again only if what is here changed', async ($, on) => {
+  let exitCode = 0
+  const { registered: texts } = fakeKernel(on, 'Bash', {})
+
+  on('command.register', () => ({ value: { command: 'codecell' } }))
+  on('process.run', () => ({
+    value: {
+      exitCode,
+      stdout: '',
+      stderr: '',
+      isStdoutTruncated: false,
+      isStderrTruncated: false,
+    },
+  }))
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+
+  const clearAndAsk = async () => {
+    await $.session.end({
+      reason: 'clear',
+      sessionId: 's1',
+      resume: { id: 's1' },
+    } as never)
+    await $.prompt.submit({ text: 'go' } as never)
+  }
+
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await clearAndAsk()
+  expect(texts.length).toBe(1)
+  exitCode = 1
+  await clearAndAsk()
+  expect(texts.length).toBe(2)
+  expect(texts[1]).toContain('Not found here: python, ts (Bun).')
+})
+
+test('rules and hooks that still have the old name are told of', async () => {
+  const $ = (settings: object) =>
+    ({
+      settings: { read: async () => settings },
+    }) as never
+
+  expect(
+    await oldNameNotice(
+      $({
+        permissions: { deny: ['Code'], allow: ['Code(x)', 'CodeReview'] },
+        hooks: { PreToolUse: [{ matcher: 'Bash|Code' }], Stop: [{}] },
+      }),
+    ),
+  ).toMatch(/in permissions\.deny, permissions\.allow, hooks\.PreToolUse:/)
+  expect(
+    await oldNameNotice($({ permissions: { deny: [TOOL] }, hooks: { Stop: [{}] } })),
+  ).toBe(undefined)
+
+  for (const [matcher, isOld] of [
+    ['Bash, Code', true],
+    ['^Code$', true],
+    ['^(Bash|Code)$', true],
+    // These see the new name too.
+    ['Code$', false],
+    ['.*', false],
+    ['*', false],
+  ] as const)
+    expect(
+      (await oldNameNotice($({ hooks: { PreToolUse: [{ matcher }] } }))) !== undefined,
+    ).toBe(isOld)
 })
 
 // The call that waits can be aborted too: a second Esc.
@@ -473,7 +636,7 @@ test('a teammate or a workflow agent does not get the tool, a subagent does', as
     // A workflow's agent is in no list.
     ['wf1', false],
   ] as const)
-    expect(await $.tool.offer({ tool: 'Code', provider, for: 'list', agentId })).toEqual({
+    expect(await $.tool.offer({ tool: TOOL, provider, for: 'list', agentId })).toEqual({
       isOffered,
     })
 })
@@ -549,8 +712,12 @@ test('a call with input that does not fit is refused', async $ => {
 
   for (const [input, refusal] of cases)
     expect(
-      (await $.tool.call({ tool: 'Code', tool_use_id: 't1', ...input } as never)).deny,
+      (await $.tool.call({ tool: TOOL, tool_use_id: 't1', ...input } as never)).deny,
     ).toMatch(refusal)
+  // Nor what a hook left of it after the check, which would hang the interpreter.
+  expect((await $.tool.run({ tool: TOOL, tool_use_id: 't1' } as never)).deny).toMatch(
+    /"code" is missing/,
+  )
 })
 
 // After an Esc the engine drops every prompt. Else a hook can have refused the output.
@@ -613,9 +780,6 @@ test('a cleared conversation takes its interpreters and jobs with it', async ($,
   expect([...prompts, ...session.appended()]).toEqual([])
 })
 
-const PYTHON_INLINE = "python3 -c 'print(1)'"
-const bashCall = { tool: 'Bash', tool_use_id: 'b1', command: PYTHON_INLINE } as const
-
 // `decision`: what a call of Code would meet.
 for (const [use, steerMode, decision, isRefused, isHinted] of [
   ['low', 'auto', 'allow', false, false],
@@ -642,6 +806,23 @@ for (const [use, steerMode, decision, isRefused, isHinted] of [
     },
   )
 
+// Under claude -p nobody answers a dialog, but auto mode does.
+for (const mode of ['auto', 'default'])
+  test(
+    `claude -p in ${mode} mode ${mode === 'auto' ? 'steers' : 'leaves'} inline Python`,
+    { options: { steer: 'deny' } },
+    async ($, on) => {
+      fakeKernel(on, 'Bash', {})
+      on('state.get', { plugin: 'engine', key: 'mode' }, () => ({
+        value: { value: mode, version: 1 },
+      }))
+      on('tool.check', () => ({ decision: 'ask' }))
+      on('tool.call', () => ({ result: {}, text: 'ran' }))
+      await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: false })
+      expect((await $.tool.call(bashCall)).deny !== undefined).toBe(mode === 'auto')
+    },
+  )
+
 for (const [use, added] of [
   ['low', []],
   ['balanced', ['codecell:when-to-use']],
@@ -665,7 +846,7 @@ for (const [use, added] of [
         model: 'm',
         promptModel: 'm',
         surfaces: [],
-        tools: ['Code'],
+        tools: [TOOL],
         outputStyle: null,
         traits: [],
       })
@@ -691,6 +872,8 @@ test(
 
     kernel.process.fails = false
     await runCell($)
-    expect((await $.tool.call(bashCall)).deny).toMatch(/Run this with Code/)
+    expect((await $.tool.call(bashCall)).deny).toMatch(
+      /Run this with mcp__codecell__Code/,
+    )
   },
 )

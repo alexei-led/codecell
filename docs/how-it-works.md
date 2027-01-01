@@ -2,23 +2,24 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/architecture-dark.svg">
-  <img alt="The model calls Code. The mod passes it through the permission check, runs it in an interpreter process, and serves each tool call from the code through the same check." src="assets/architecture-light.svg" width="720">
+  <img alt="The model calls Code. Claude Code checks it, the mod runs it in an interpreter process, and serves each tool call from the code through the same check." src="assets/architecture-light.svg" width="720">
 </picture>
 
-<!-- Picture: (1) the model calls Code. In Claude Code, the mod's tool.call hook calls Code again with $.agent.call; the permission check (rules, hooks, classifier or dialog) runs; the mod's tool.run hook sends the code to the interpreter. (2) exec, (3) tool call, (4) tool result, (5) done and output go as JSON lines between the mod and the interpreter process (uv Python, or TypeScript and JavaScript on Bun; variables stay; sandboxed when the sandbox setting is on). Each tool() or bash() call goes to a Claude Code tool (Bash, Read, Edit, MCP) with the same check. (6) the model gets the printed text. The Mermaid source is docs/assets/src/architecture.mmd. -->
+<!-- Picture: (1) the model calls Code. Claude Code's permission check (rules, hooks, auto mode or dialog) runs, as for any tool; the mod's tool.run hook sends the code to the interpreter. (2) exec, (3) tool call, (4) tool result, (5) done and output go as JSON lines between the mod and the interpreter process (uv Python, or TypeScript and JavaScript on Bun; variables stay; sandboxed when the sandbox setting is on). Each tool() or bash() call goes to a Claude Code tool (Bash, Read, Edit, MCP) through the same rules and hooks; auto mode does not review again what the allowed code spells out. (6) the model gets the printed text. The Mermaid source is docs/assets/src/architecture.mmd. -->
 
-| Part                   | File                                                     | Job                                                                      |
-| ---------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------ |
-| Mod                    | `hooks/register.tsx`, `code.ts`                          | Adds the tool, takes each call through the check, starts the interpreter |
-| Bridge                 | `hooks/bridge.ts`                                        | Runs a tool call from the code with `$.agent.call`                       |
-| Pane                   | `hooks/pane.tsx`, `screens.tsx`                          | The five tabs and their keys                                             |
-| Versions               | `hooks/versions.ts`, `kernel/probe.sh`                   | The versions in the pane, read without running the project               |
-| Statistics             | `hooks/stats.tsx`, `kernel/stats.sh`, `scripts/usage.py` | The report over the usage records, run without the project's Python      |
-| Command                | `hooks/command.ts`                                       | `/codecell`, its words and their typeahead                               |
-| Python interpreter     | `kernel/python.py`                                       | Runs the code, captures output, watches the time limit                   |
-| TypeScript interpreter | `kernel/bun.ts`, `bun-worker.ts`                         | Same, on Bun, in a Worker                                                |
+| Part                   | File                                                     | Job                                                                 |
+| ---------------------- | -------------------------------------------------------- | ------------------------------------------------------------------- |
+| Mod                    | `hooks/register.tsx`, `code.ts`                          | Registers the tool, runs a call, starts the interpreter             |
+| Bridge                 | `hooks/bridge.ts`                                        | Runs a tool call from the code with `$.agent.call`                  |
+| Review                 | `hooks/review.ts`, `literals.ts`                         | Tells auto mode which calls the allowed code spells out             |
+| Pane                   | `hooks/pane.tsx`, `screens.tsx`                          | The five tabs and their keys                                        |
+| Versions               | `hooks/versions.ts`, `kernel/probe.sh`                   | The versions in the pane, read without running the project          |
+| Statistics             | `hooks/stats.tsx`, `kernel/stats.sh`, `scripts/usage.py` | The report over the usage records, run without the project's Python |
+| Command                | `hooks/command.ts`                                       | `/codecell`, its words and their typeahead                          |
+| Python interpreter     | `kernel/python.py`                                       | Runs the code, captures output, watches the time limit              |
+| TypeScript interpreter | `kernel/bun.ts`, `bun-worker.ts`                         | Same, on Bun, in a Worker                                           |
 
-The mod adds `Code` to the tool list, so its name has no `mcp__` prefix. The main conversation and each subagent have their own interpreter for each language.
+The mod registers the tool with `$.tool.register`, so its full name is `mcp__codecell__Code`. Rules, hook matchers and `tools` lists need that name. These pages say `Code` for short. The main conversation and each subagent have their own interpreter for each language.
 
 ## Lifetime of variables
 

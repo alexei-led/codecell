@@ -110,8 +110,13 @@ export function activityOf(shown: View): string | undefined {
   return parts.length > 0 ? parts.join('  ') : undefined
 }
 
-/** Redraws the row by the prompt, the running card and the pane. */
+/** Redraws the row by the prompt, the running card and the pane. Never throws. */
 export async function publish($: EngineInterface) {
+  // No drawing is worth a result of code that has run.
+  await draw($).catch(() => {})
+}
+
+async function draw($: EngineInterface) {
   const now = Date.now()
   const shown: View = {
     now,
@@ -232,6 +237,8 @@ export async function keep($: EngineInterface, usage: Usage, finished: Finished)
     edited: [...(tally?.edited.keys() ?? [])].map(nameOf),
     // Without a sandbox the flag changes nothing.
     unsandboxed: usage.isSandboxed ? tally?.unsandboxed : 0,
+    covered: tally?.covered,
+    checked: tally?.checked,
   }
 
   recent = [ended, ...recent].slice(0, RECENT)
