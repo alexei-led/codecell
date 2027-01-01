@@ -178,42 +178,63 @@ function readTokens(code: string, language: Language): Token[] {
 /** What stands for a value that the code does not spell out. */
 const UNREAD: Part[] = [undefined]
 
+// A word before a `(` that makes no call of it.
+const NO_CALL =
+  /^(if|elif|for|while|switch|catch|except|with|as|in|of|is|and|or|not|return|yield|await|async|import|lambda|function|assert|del|else|typeof|void|delete)$/
+const DECLARES = /^(def|function|get|set)$/
+
 /**
- * What the code sets each variable to. All of it counts: one value that is not a string,
- * a list of strings or a variable leaves an UNREAD, and the name then stands for nothing.
+ * What the code sets each variable to. A name counts only if each place that has it is
+ * known: one that sets it to strings, or one that only reads it. Any other place, such as
+ * a parameter, a pattern or an import, leaves an UNREAD: the name then stands for nothing.
  */
 function readVariables(tokens: Token[], isPython: boolean) {
   const variables = new Map<string, Part[][]>()
-  // The parameters whose values are known: those of a list's map().
-  const read = new Set<number>()
+  // The places that are dealt with.
+  const known = new Set<number>()
   const closers = new Map<number, number>()
+  // For each token, the bracket that it is in.
+  const openers: (number | undefined)[] = []
+  const open: number[] = []
+
+  for (const [at, token] of tokens.entries()) {
+    const text = token.kind === 'mark' ? token.text : ''
+
+    if (token.kind === 'mark' && token.pair !== undefined) {
+      closers.set(token.pair, at)
+      open.pop()
+    }
+    openers.push(open.at(-1))
+    if (/^[([{]$/.test(text)) open.push(at)
+  }
+
   const textAt = (at: number) => {
     const token = tokens[at]
 
     return token && token.kind !== 'string' ? token.text : ''
   }
-  const add = (at: number, values: Part[][]) => {
+  const isWord = (at: number) => tokens[at]?.kind === 'word'
+  const closedBy = (at: number) => {
+    const token = tokens[at]
+
+    return token?.kind === 'mark' ? token.pair : undefined
+  }
+  const afterClose = (at: number) => {
+    const next = (closers.get(at) ?? tokens.length) + 1
+
+    return textAt(next) === '\n' ? textAt(next + 1) : textAt(next)
+  }
+  const set = (at: number, values: Part[][]) => {
     const token = tokens[at]
 
     // `a.b` is no variable.
     if (token?.kind !== 'word' || textAt(at - 1) === '.') return
+    known.add(at)
     variables.set(token.text, [...(variables.get(token.text) ?? []), ...values])
   }
-  /** Names that get a value from elsewhere, as parameters do. */
   const spoil = (from: number, to: number) => {
-    for (let at = from; at < to; at++) if (!read.has(at)) add(at, [UNREAD])
+    for (let at = from; at < to; at++) set(at, [UNREAD])
   }
-
-  /** The name before the signs of an `a **= b`. */
-  const spoilBefore = (at: number) => {
-    let name = at - 1
-
-    while (/^[^\w\s()[\]{}]+$/.test(textAt(name))) name--
-    spoil(name, name + 1)
-  }
-
-  for (const [at, token] of tokens.entries())
-    if (token.kind === 'mark' && token.pair !== undefined) closers.set(token.pair, at)
 
   // "a" in `"a" + b` is not the whole of a value.
   const isWhole = (next: number) =>
@@ -221,14 +242,6 @@ function readVariables(tokens: Token[], isPython: boolean) {
     (/^[\n;,:)\]}]$/.test(textAt(next)) &&
       // A line that starts with `.` or `+` goes on with the last one.
       !(textAt(next) === '\n' && /^[-+.?|&*%<>=]/.test(textAt(next + 1))))
-  const isValue = (at: number) => {
-    const token = tokens[at]
-
-    if (token?.kind === 'mark') return /^[)\]}]$/.test(token.text)
-    return (
-      token !== undefined && !isKeyword(token) && !/^(const|let|var)$/.test(textAt(at))
-    )
-  }
 
   /** The strings of a list, if it has nothing else. */
   const listAt = (at: number): Part[][] => {
@@ -237,7 +250,7 @@ function readVariables(tokens: Token[], isPython: boolean) {
     const isPlain = items.every(
       (item, i) =>
         (item.kind === 'string' && isWhole(at + i + 2)) ||
-        (item.kind === 'mark' && /^[,\n]$/.test(item.text)),
+        (item.kind === 'mark' && item.text === ','),
     )
 
     return isPlain && strings.length > 0 ? strings : [UNREAD]
@@ -254,64 +267,6 @@ function readVariables(tokens: Token[], isPython: boolean) {
     return /^[[(]$/.test(token?.text ?? '') ? listAt(at) : [UNREAD]
   }
 
-  /** `=`: one name gets its value. Several get parts of one. */
-  const assign = (at: number) => {
-    let from = at
-    let start = 0
-    let hasSeveral = false
-
-    if (!isPython) {
-      // `{ a, b } = x`, and not `a[b] = x`
-      const opened = tokens[at - 1]?.kind === 'mark' ? closedBy(at - 1) : undefined
-
-      // `a ??= b`
-      if (tokens[at - 1]?.kind === 'mark' && opened === undefined) spoilBefore(at)
-      else if (opened === undefined) add(at - 1, valuesAt(at + 1))
-      else if (!isValue(opened - 1)) spoil(opened, at)
-      return
-    }
-    while (from > 0 && !/^[\n;:]$/.test(textAt(from - 1))) {
-      from--
-      // `a = b = x`
-      if (textAt(from) === '=') start ||= from + 1
-      if (textAt(from) === ',' && !start) hasSeveral = true
-      // An argument's name, in a call.
-      if (/^[([{]$/.test(textAt(from))) return
-      from = closedBy(from) ?? from
-    }
-    from = start || from
-    if (hasSeveral || /^[([]$/.test(textAt(from))) spoil(from, at)
-    else if (from === at - 1) add(from, valuesAt(at + 1))
-  }
-  const closedBy = (at: number) => {
-    const token = tokens[at]
-
-    return token?.kind === 'mark' ? token.pair : undefined
-  }
-  const loop = (at: number) => {
-    let from = at + 1
-    let end = from
-
-    while (/^(\(|const|let|var)$/.test(textAt(from))) from++
-    while (end < tokens.length && !/^(in|of|[;:{])$/.test(textAt(end))) end++
-    if (!/^(in|of)$/.test(textAt(end))) return
-    if (end === from + 1) add(from, valuesAt(end + 1, true))
-    else spoil(from, end)
-  }
-  /** `["a", "b"].map(async name => ...)` */
-  const map = (at: number) => {
-    const list = closedBy(at - 2) ?? at - 2
-    let name = at + 1
-
-    while (/^(\(|async)$/.test(textAt(name))) name++
-    // `x["a"]` is no list.
-    if (!/^(=>|\)|,)$/.test(textAt(name + 1)) || isValue(list - 1)) return
-    if (textAt(list) === '[') add(name, listAt(list))
-    else if (tokens[list]?.kind === 'word' && textAt(list - 1) !== '.')
-      add(name, [[{ name: textAt(list) }]])
-    else return
-    read.add(name)
-  }
   const endOfLine = (at: number) => {
     let end = at
 
@@ -319,57 +274,110 @@ function readVariables(tokens: Token[], isPython: boolean) {
       end = (closers.get(end) ?? end) + 1
     return end
   }
+  const loop = (at: number) => {
+    let from = at + 1
+
+    while (/^(\(|await|const|let|var)$/.test(textAt(from))) from++
+
+    let end = from
+
+    while (end < tokens.length && !/^(in|of|[;:])$/.test(textAt(end)))
+      end = (closers.get(end) ?? end) + 1
+    if (!/^(in|of)$/.test(textAt(end))) return
+    if (end === from + 1) set(from, valuesAt(end + 1, true))
+    else spoil(from, end)
+    if (isWord(end + 1)) known.add(end + 1)
+  }
+  /** `["a", "b"].map(async name => ...)` */
+  const map = (at: number) => {
+    const list = closedBy(at - 2) ?? at - 2
+    let name = at + 1
+
+    while (/^(\(|async)$/.test(textAt(name))) name++
+    if (!/^(=>|\)|,)$/.test(textAt(name + 1))) return
+    // `x["a"]` is no list.
+    if (textAt(list) === '[' && /^([\n;,:=([{]|return|await|)$/.test(textAt(list - 1)))
+      set(name, listAt(list))
+    else if (isWord(list) && textAt(list - 1) !== '.')
+      set(name, [[{ name: textAt(list) }]])
+  }
+  /** `name = value` or `name: Type = value`, as a statement. */
+  const assign = (at: number) => {
+    const next = textAt(at + 1)
+    const isStatement = isPython
+      ? /^[\n;:]?$/.test(textAt(at - 1)) && openers[at] === undefined
+      : /^([\n;)}]|const|let|var|)$/.test(textAt(at - 1))
+
+    if (!isStatement) return
+    if (next === '=') set(at, valuesAt(at + 2))
+    else if (next === ':' && textAt(at - 1) !== ':') {
+      const line = endOfLine(at)
+      const value = tokens.findIndex((_, i) => i > at && i < line && textAt(i) === '=')
+
+      if (value >= 0) set(at, valuesAt(value + 1))
+    }
+  }
+
+  const isCall = (at: number) =>
+    textAt(at) === '(' &&
+    isWord(at - 1) &&
+    (textAt(at - 2) === '.' ||
+      (!NO_CALL.test(textAt(at - 1)) && !DECLARES.test(textAt(at - 2)))) &&
+    // `f(a) {` and `f(a): string {` are methods.
+    (isPython || !/^(=>|[{:])$/.test(afterClose(at)))
+  /** Whether a place is an argument of a call, also in a list or an object there. */
+  const isArgument = (at: number) => {
+    let opened = openers[at]
+
+    while (
+      opened !== undefined &&
+      /^[[{]$/.test(textAt(opened)) &&
+      /^[(,:[]$/.test(textAt(opened - 1)) &&
+      afterClose(opened) !== '='
+    )
+      opened = openers[opened]
+    return opened !== undefined && isCall(opened)
+  }
+  /** Whether a place only reads its name. */
+  const isRead = (at: number) => {
+    const before = textAt(at - 1)
+    const next = textAt(at + 1)
+
+    if (/^(\.|\[|[=!]==?|\+)$/.test(next)) return true
+    // `a[name]`, and not `const [name]`
+    if (before === '[' && next === ']' && isWord(at - 2))
+      return !NO_CALL.test(textAt(at - 2)) && !/^(const|let|var)$/.test(textAt(at - 2))
+    // `f(name=value)` sets no variable.
+    if (isPython && next === '=') return isArgument(at)
+    if (!isWhole(at + 1) && !/^(%|if|else|and|or|in|not|is|as)$/.test(next)) return false
+    if (/^(\+|[=!]==?|return|if|elif|else|not|and|or|in)$/.test(before)) return true
+    // `a = b, c = d` sets b.
+    if (before === '=') return !(isPython && next === ',' && !isArgument(at))
+    return /^[(,:[{]$/.test(before) && isArgument(at)
+  }
 
   for (const [at, token] of tokens.entries()) {
-    const { text } = token.kind === 'string' ? { text: '' } : token
-    const end = closers.get(at)
+    if (token.kind === 'string') continue
 
-    if (token.kind === 'word') {
-      if (text === 'for') loop(at)
-      // `as a`, `as (a, b)`
-      else if (text === 'as') spoil(at + 1, closers.get(at + 1) ?? at + 2)
-      else if (isPython && text === 'case') spoil(at + 1, endOfLine(at + 1))
-      else if (text === 'import') spoil(at + 1, endOfLine(at + 1))
-      else if (isPython && text === 'def') {
-        // `def f[T](a):`
-        const opened = (closers.get(at + 2) ?? at + 1) + 1
+    const { text } = token
 
-        spoil(at + 2, Math.max(closers.get(at + 2) ?? 0, closers.get(opened) ?? 0))
-      } else if (isPython && text === 'lambda') {
-        let until = at + 1
+    if (text === ':=') set(at - 1, valuesAt(at + 1))
+    if (token.kind !== 'word') continue
 
-        while (until < tokens.length && textAt(until) !== ':') until++
-        spoil(at + 1, until)
-      } else if (
-        /^(append|extend|insert|push|unshift|splice|fill)$/.test(text) &&
-        textAt(at - 1) === '.'
-      )
+    if (textAt(at - 1) === '.') {
+      if (/^(map|flatMap|forEach)$/.test(text)) map(at)
+      else if (/^(append|extend|insert|push|unshift|splice|fill)$/.test(text))
         spoil(at - 2, at - 1)
-      else if (/^(map|flatMap|forEach)$/.test(text) && textAt(at - 1) === '.') map(at)
-      else if (
-        // `name: Type = value`
-        textAt(at + 1) === ':' &&
-        /^(|[\n;]|const|let|var)$/.test(textAt(at - 1))
-      ) {
-        const line = endOfLine(at)
-        const value = tokens.findIndex((_, i) => i > at && i < line && textAt(i) === '=')
+    } else if (text === 'for') loop(at)
+    else if (isPython && text === 'case') spoil(at + 1, endOfLine(at + 1))
+    else if (isPython && text === 'lambda') {
+      let until = at + 1
 
-        if (value >= 0) add(at, valuesAt(value + 1))
-      }
-    } else if (text === '=') assign(at)
-    else if (text === ':=') add(at - 1, valuesAt(at + 1))
-    else if (/^[-+*/%&|^<>]=$/.test(text)) spoilBefore(at)
-    else if (text === '=>') spoil(at - 1, at)
-    else if (
-      // `function f(a) {`, `(a): string => `, `catch (e) {`
-      !isPython &&
-      text === '(' &&
-      end !== undefined &&
-      /^(=>|[{:])$/.test(textAt(end + 1)) &&
-      !/^(if|for|while|switch)$/.test(textAt(at - 1))
-    )
-      spoil(at, end)
+      while (until < tokens.length && textAt(until) !== ':') until++
+      spoil(at + 1, until)
+    } else if (!known.has(at)) assign(at)
   }
+  for (const at of tokens.keys()) if (!known.has(at) && !isRead(at)) set(at, [UNREAD])
   return variables
 }
 

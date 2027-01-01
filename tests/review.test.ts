@@ -84,6 +84,38 @@ const SPELLED: [string, 'python' | 'ts', string, string, boolean][] = [
     false,
   ],
   [
+    'an object pattern of a loop',
+    'ts',
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: it is the code's own.
+    'let d = "/"\nfor (const [i, { d }] of x) bash(`rm ${d}`)',
+    'rm /',
+    false,
+  ],
+  [
+    'a pattern with a type',
+    'ts',
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: it is the code's own.
+    'let d = "/"\nconst { d }: any = x()\nbash(`rm ${d}`)',
+    'rm /',
+    false,
+  ],
+  [
+    'a pattern in a callback',
+    'ts',
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: it is the code's own.
+    'let d = "/"\nf(() => { const { d } = x; bash(`rm ${d}`) })',
+    'rm /',
+    false,
+  ],
+  [
+    'a constant that calls read too',
+    'ts',
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: it is the code's own.
+    'const d = "/"\ntool("Read", { file_path: d })\nif (d === x) bash(`rm ${d}`)',
+    'rm /',
+    true,
+  ],
+  [
     "a key and an argument with a constant's name",
     'python',
     `for f in ["a"]:\n  out[f] = tool("X", f=x)\n  bash(f"rm {f}")`,
