@@ -30,7 +30,7 @@ const REVIEWER =
 const NO_TOOL =
   "The code of a subagent has only the subagent's tools, and the `tools` list in its definition lacks this one. Do the step with a tool from that list."
 const NO_VERDICT =
-  'Nobody refused this call: auto mode came to no verdict on it. A command that the code spells out, as a literal or with constants, needs none. Write a long file with plain code.'
+  'Nobody refused this call: auto mode came to no verdict on it. A command that the code spells out, as a literal or an f-string or template of constants, needs none. Write a long file with plain code.'
 
 /** What to do about a refusal that is not a rule's, the user's or the classifier's. */
 async function adviceOn($: EngineInterface, deny: string) {

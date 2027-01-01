@@ -7,10 +7,9 @@ import { runCell } from './cell'
 import type { Job } from './jobs'
 import { describe, type Kernel, lastWords, readSandbox } from './kernel'
 import { type Limits, limitFor } from './limits'
-import { literalsOf } from './literals'
 import { keep, publish, setRunning } from './live'
 import { acquire, drop, isBusy, keyOf, LANGUAGES, takeLost } from './pool'
-import { forgetReview, isReviewed } from './review'
+import { forgetReview, reviewedLiterals } from './review'
 import { titleOf } from './text'
 import type { CodeInput, TOOL } from './tool'
 import { errorKind, inner, outcomeOf, record, save, type Usage } from './usage'
@@ -69,7 +68,8 @@ function problemIn({
 
 /** The model's call, around its permission check and tool.run: refuses, counts, explains. */
 export async function callCode($: CallHook[0], e: CallHook[1], next: CallHook[2]) {
-  if (next.origin.plugin !== 'engine') return next(e)
+  if (next.origin.plugin !== 'engine')
+    return next(e).finally(() => forgetReview(e.tool_use_id))
 
   const input = e as unknown as CodeInput
   const { title, code, language = 'python' } = input
@@ -156,7 +156,6 @@ export async function runCode(
   const sandbox = await readSandbox($)
   const run: Run = runs.get(e.tool_use_id) ?? { id: e.tool_use_id, usage: {} }
   const startedAt = Date.now()
-  const canCover = isReviewed(run.id, code)
 
   run.startedAt = startedAt
   run.usage.isSandboxed = sandbox !== undefined
@@ -175,7 +174,7 @@ export async function runCode(
         sandbox,
         timeout: limitFor(limits, timeout, true),
         // A fresh interpreter: it has no variables of earlier code.
-        literals: canCover ? literalsOf(code, language) : undefined,
+        literals: reviewedLiterals(run.id, code, language),
         usage: run.usage,
       })
     } catch (error) {
@@ -207,7 +206,7 @@ export async function runCode(
 
   const limit = limitFor(limits, timeout)
   const tally = emptyTally()
-  const literals = canCover ? literalsOf(code, language, kernel.names) : undefined
+  const literals = reviewedLiterals(run.id, code, language, kernel.names)
 
   setup.broken.delete(language)
   run.tally = tally

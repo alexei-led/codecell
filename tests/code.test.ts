@@ -577,6 +577,19 @@ test('rules and hooks that still have the old name are told of', async () => {
   expect(
     await oldNameNotice($({ permissions: { deny: [TOOL] }, hooks: { Stop: [{}] } })),
   ).toBe(undefined)
+
+  for (const [matcher, isOld] of [
+    ['Bash, Code', true],
+    ['^Code$', true],
+    ['^(Bash|Code)$', true],
+    // These see the new name too.
+    ['Code$', false],
+    ['.*', false],
+    ['*', false],
+  ] as const)
+    expect(
+      (await oldNameNotice($({ hooks: { PreToolUse: [{ matcher }] } }))) !== undefined,
+    ).toBe(isOld)
 })
 
 // The call that waits can be aborted too: a second Esc.

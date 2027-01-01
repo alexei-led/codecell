@@ -1,5 +1,7 @@
 import type { HookFor } from 'claude-code'
+import type { Language } from '../types'
 import type { Tally } from './bridge'
+import { literalsOf, type Names } from './literals'
 import { type CodeInput, TOOL } from './tool'
 
 type Hook = Parameters<HookFor<'tool.judge'>>
@@ -21,8 +23,22 @@ const asked = new Set<Asked>()
 // The code that auto mode allowed, by tool_use_id, until its call ends.
 const reviewed = new Map<string, string>()
 
-/** Whether auto mode's reviewer allowed just this code. An allow rule is no review. */
-export const isReviewed = (id: string, code: string) => reviewed.get(id) === code
+/**
+ * What code spells out, if auto mode's reviewer allowed just this code. An allow rule is no
+ * review. `names` are the interpreter's variables, which other code can set to anything.
+ */
+export function reviewedLiterals(
+  id: string,
+  code: string,
+  language: Language,
+  names: Names = new Map(),
+) {
+  const literals = literalsOf(code, language, names)
+
+  if (reviewed.get(id) === code) return literals
+  for (const name of names.keys()) names.set(name, [])
+  return undefined
+}
 
 export const forgetReview = (id: string) => reviewed.delete(id)
 
@@ -58,26 +74,36 @@ export function isSpelledOut(tool: string, input: Input, literals: Set<string>) 
 }
 
 /** Whether a path is the code's, which the engine can have completed before the check. */
-const isPathOf = (path: unknown, given: string) =>
-  path === given || String(path).endsWith(`/${given.replace(/^(\.|~)\//, '')}`)
+const isPathOf = (path: unknown, given: string, root: string) =>
+  path === given || path === `${root}/${given.replace(/^\.\//, '')}`
 
-/** Whether the checked call is this one, as the code gave it. A hook can change a call. */
-const isSame = (call: Asked, { tool, input, agentId }: Hook[1]) =>
-  call.tool === tool &&
-  call.agentId === agentId &&
-  Object.entries(call.input).every(([key, value]) => {
-    const now = (input as Input | undefined)?.[key]
+/**
+ * Whether the checked call is this one, as the code gave it. A hook can change a call, and
+ * the engine fills in what the code left out with what changes nothing.
+ */
+const isSame = (call: Asked, { tool, input, agentId }: Hook[1], root: string) => {
+  const now = (input ?? {}) as Input
 
-    if (typeof value !== 'string') return true
-    return key === 'file_path' ? isPathOf(now, value) : now === value
-  })
+  return (
+    call.tool === tool &&
+    call.agentId === agentId &&
+    Object.keys({ ...call.input, ...now }).every(key => {
+      const given = call.input[key]
+
+      if (given === undefined) return now[key] === undefined || now[key] === false
+      return key === 'file_path'
+        ? isPathOf(now[key], String(given), root)
+        : JSON.stringify(now[key]) === JSON.stringify(given)
+    })
+  )
+}
 
 /**
  * Auto mode is about to ask its classifier. Of code that it has allowed, a call that
  * only reads here or that the code spells out is not reviewed a second time. One with
  * text from elsewhere is. Deny rules, ask rules and hooks come before all of this.
  */
-export async function judge(_: Hook[0], e: Hook[1], next: Hook[2]) {
+export async function judge($: Hook[0], e: Hook[1], next: Hook[2]) {
   if (e.tool === TOOL) {
     const verdict = await next(e)
 
@@ -89,13 +115,16 @@ export async function judge(_: Hook[0], e: Hook[1], next: Hook[2]) {
   if (next.origin.plugin !== 'codecell') return next(e)
 
   // Two cells can make the same call at once. Then both must cover it.
-  const calls = [...asked].filter(call => isSame(call, e))
+  const root = await $.session.root().catch(() => '')
+  const calls = [...asked].filter(call => isSame(call, e, root))
   const isCovered =
     calls.length > 0 &&
     calls.every(
       ({ tool, input, literals }) =>
         literals !== undefined &&
-        ((e.isReadOnly === true && LOCAL.includes(tool)) ||
+        ((e.isReadOnly === true &&
+          LOCAL.includes(tool) &&
+          input.dangerouslyDisableSandbox !== true) ||
           isSpelledOut(tool, input, literals)),
     )
   const call = calls.find(({ review }) => review === undefined)

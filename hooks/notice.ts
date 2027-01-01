@@ -3,6 +3,21 @@ import { TOOL } from './tool'
 
 const OLD_NAME = 'Code'
 
+/** Whether a hook's matcher is for the old name: a list of names, or a pattern. */
+function isOld(matcher = '') {
+  if (/^[\w\s,|-]*$/.test(matcher))
+    return matcher.split(/[|,]/).some(name => name.trim() === OLD_NAME)
+
+  try {
+    const pattern = new RegExp(matcher)
+
+    return pattern.test(OLD_NAME) && !pattern.test(TOOL)
+  } catch {
+    // One bad pattern hides no other.
+    return false
+  }
+}
+
 type Hooked = Record<string, { matcher?: string }[]>
 
 /**
@@ -21,9 +36,7 @@ export async function oldNameNotice($: EngineInterface) {
         .some(rule => rule === OLD_NAME || String(rule).startsWith(`${OLD_NAME}(`)),
     )
     const events = Object.entries(hooks)
-      .filter(([, entries]) =>
-        entries.some(({ matcher }) => matcher?.split(/[|,]/).includes(OLD_NAME)),
-      )
+      .filter(([, entries]) => entries.some(({ matcher }) => isOld(matcher)))
       .map(([event]) => event)
     const places = [
       ...lists.map(list => `permissions.${list}`),

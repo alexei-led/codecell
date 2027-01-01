@@ -138,7 +138,7 @@ It happens to calls with run-time data, which auto mode [reviews by themselves](
 
 What helps:
 
-1. Spell commands out in the code, as literals or with constants. They need no review of their own.
+1. Spell commands out in the code, as literals, or as f-strings or templates of constants. They need no review of their own.
 2. Write a long generated file with plain code, not with `tool("Write")`.
 3. Start Claude Code without the variable: `env -u DO_NOT_TRACK claude --resume`. A running session keeps the environment that it started with. To keep another tool's telemetry off, set the variable for that command only (`DO_NOT_TRACK=1 some-tool`).
 

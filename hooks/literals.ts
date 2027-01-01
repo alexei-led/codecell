@@ -8,7 +8,7 @@ type Token =
   /** `pair`: for a closing bracket, where the one that it closes is. */
   | { kind: 'mark'; text: string; pair?: number }
 
-/** What the strings that code gives a variable come to, by its name. */
+/** What the strings that code gives a variable come to, by its name. None: not all known. */
 export type Names = Map<string, string[]>
 
 // A string with several variables multiplies what each can be.
@@ -175,59 +175,179 @@ function readTokens(code: string, language: Language): Token[] {
   return tokens
 }
 
-/** What the code sets each variable to, as far as that is a string, a list or a variable. */
-function readVariables(tokens: Token[]) {
+/** What stands for a value that the code does not spell out. */
+const UNREAD: Part[] = [undefined]
+
+/**
+ * What the code sets each variable to. All of it counts: one value that is not a string,
+ * a list of strings or a variable leaves an UNREAD, and the name then stands for nothing.
+ */
+function readVariables(tokens: Token[], isPython: boolean) {
   const variables = new Map<string, Part[][]>()
+  // The parameters whose values are known: those of a list's map().
+  const read = new Set<number>()
+  const closers = new Map<number, number>()
   const textAt = (at: number) => {
     const token = tokens[at]
 
     return token && token.kind !== 'string' ? token.text : ''
   }
+  const add = (at: number, values: Part[][]) => {
+    const token = tokens[at]
+
+    // `a.b` is no variable.
+    if (token?.kind !== 'word' || textAt(at - 1) === '.') return
+    variables.set(token.text, [...(variables.get(token.text) ?? []), ...values])
+  }
+  /** Names that get a value from elsewhere, as parameters do. */
+  const spoil = (from: number, to: number) => {
+    for (let at = from; at < to; at++) if (!read.has(at)) add(at, [UNREAD])
+  }
+
+  for (const [at, token] of tokens.entries())
+    if (token.kind === 'mark' && token.pair !== undefined) closers.set(token.pair, at)
 
   // "a" in `"a" + b` is not the whole of a value.
-  const isWhole = (next: number) => /^([\n;,:)\]}]|)$/.test(textAt(next))
-
-  const valuesAt = (at: number): Part[][] => {
+  const isWhole = (next: number) =>
+    next >= tokens.length || /^[\n;,:)\]}]$/.test(textAt(next))
+  const isValue = (at: number) => {
     const token = tokens[at]
 
-    if (token?.kind === 'string') return isWhole(at + 1) ? [token.parts] : []
-    if (token?.kind === 'word') return isWhole(at + 1) ? [[{ name: token.text }]] : []
-    if (token?.text !== '[' && token?.text !== '(') return []
-
-    const end = tokens.findIndex(other => other.kind === 'mark' && other.pair === at)
-
-    return tokens
-      .slice(at, end < 0 ? at : end)
-      .flatMap((other, i) =>
-        other.kind === 'string' && isWhole(at + i + 1) ? [other.parts] : [],
-      )
+    if (token?.kind === 'mark') return /^[)\]}]$/.test(token.text)
+    return (
+      token !== undefined && !isKeyword(token) && !/^(const|let|var)$/.test(textAt(at))
+    )
   }
-  const bind = (at: number, from: number) => {
+
+  /** The strings of a list, if it has nothing else. */
+  const listAt = (at: number): Part[][] => {
+    const items = tokens.slice(at + 1, closers.get(at) ?? at + 1)
+    const strings = items.flatMap(item => (item.kind === 'string' ? [item.parts] : []))
+    const isPlain = items.every(
+      (item, i) =>
+        (item.kind === 'string' && isWhole(at + i + 2)) ||
+        (item.kind === 'mark' && /^[,\n]$/.test(item.text)),
+    )
+
+    return isPlain && strings.length > 0 ? strings : [UNREAD]
+  }
+  const valuesAt = (at: number, isLoop = false): Part[][] => {
+    const token = tokens[at]
+    const end = closers.get(at) ?? at
+
+    // `[f(x) for x in ["a"] if x]`
+    if (!isWhole(end + 1) && !(isLoop && /^(if|for)$/.test(textAt(end + 1))))
+      return [UNREAD]
+    if (token?.kind === 'string') return [token.parts]
+    if (token?.kind === 'word') return [[{ name: token.text }]]
+    return /^[[(]$/.test(token?.text ?? '') ? listAt(at) : [UNREAD]
+  }
+
+  /** `=`: one name gets its value. Several get parts of one. */
+  const assign = (at: number) => {
+    let from = at
+    let start = 0
+    let hasSeveral = false
+
+    if (!isPython) {
+      // `{ a, b } = x`, and not `a[b] = x`
+      const opened = tokens[at - 1]?.kind === 'mark' ? closedBy(at - 1) : undefined
+
+      if (opened === undefined) add(at - 1, valuesAt(at + 1))
+      else if (!isValue(opened - 1)) spoil(opened, at)
+      return
+    }
+    while (from > 0 && !/^[\n;:]$/.test(textAt(from - 1))) {
+      from--
+      // `a = b = x`
+      if (textAt(from) === '=') start ||= from + 1
+      if (textAt(from) === ',' && !start) hasSeveral = true
+      // An argument's name, in a call.
+      if (/^[([{]$/.test(textAt(from))) return
+      from = closedBy(from) ?? from
+    }
+    from = start || from
+    if (hasSeveral || /^[([]$/.test(textAt(from))) spoil(from, at)
+    else if (from === at - 1) add(from, valuesAt(at + 1))
+  }
+  const closedBy = (at: number) => {
     const token = tokens[at]
 
-    if (token?.kind !== 'word') return
-    variables.set(token.text, [...(variables.get(token.text) ?? []), ...valuesAt(from)])
+    return token?.kind === 'mark' ? token.pair : undefined
+  }
+  const loop = (at: number) => {
+    let from = at + 1
+    let end = from
+
+    while (/^(\(|const|let|var)$/.test(textAt(from))) from++
+    while (end < tokens.length && !/^(in|of|[;:{])$/.test(textAt(end))) end++
+    if (!/^(in|of)$/.test(textAt(end))) return
+    if (end === from + 1) add(from, valuesAt(end + 1, true))
+    else spoil(from, end)
+  }
+  /** `["a", "b"].map(async name => ...)` */
+  const map = (at: number) => {
+    const list = closedBy(at - 2) ?? at - 2
+    let name = at + 1
+
+    while (/^(\(|async)$/.test(textAt(name))) name++
+    // `x["a"]` is no list.
+    if (!/^(=>|\)|,)$/.test(textAt(name + 1)) || isValue(list - 1)) return
+    if (textAt(list) === '[') add(name, listAt(list))
+    else if (tokens[list]?.kind === 'word' && textAt(list - 1) !== '.')
+      add(name, [[{ name: textAt(list) }]])
+    else return
+    read.add(name)
+  }
+  const endOfLine = (at: number) => {
+    let end = at
+
+    while (end < tokens.length && !/^[\n;]$/.test(textAt(end)))
+      end = (closers.get(end) ?? end) + 1
+    return end
   }
 
   for (const [at, token] of tokens.entries()) {
-    if (token.kind !== 'word') continue
+    const { text } = token.kind === 'string' ? { text: '' } : token
+    const end = closers.get(at)
 
-    let name = at + 1
+    if (token.kind === 'word') {
+      if (text === 'for') loop(at)
+      else if (text === 'as') spoil(at + 1, at + 2)
+      else if (text === 'import') spoil(at + 1, endOfLine(at + 1))
+      else if (isPython && text === 'def') spoil(at + 3, closers.get(at + 2) ?? at + 3)
+      else if (isPython && text === 'lambda') {
+        let until = at + 1
 
-    if (/^:?=$/.test(textAt(at + 1))) bind(at, at + 2)
-    else if (token.text === 'for') {
-      while (/^(\(|const|let|var)$/.test(textAt(name))) name++
-      if (/^(in|of)$/.test(textAt(name + 1))) bind(name, name + 2)
-    } else if (
-      // ["a", "b"].map(async name => ...)
-      /^(map|flatMap|forEach)$/.test(token.text) &&
-      textAt(at - 1) === '.'
-    ) {
-      const list = tokens[at - 2]
+        while (until < tokens.length && textAt(until) !== ':') until++
+        spoil(at + 1, until)
+      } else if (/^(map|flatMap|forEach)$/.test(text) && textAt(at - 1) === '.') map(at)
+      else if (
+        // `name: Type = value`
+        textAt(at + 1) === ':' &&
+        /^(|[\n;]|const|let|var)$/.test(textAt(at - 1))
+      ) {
+        const line = endOfLine(at)
+        const value = tokens.findIndex((_, i) => i > at && i < line && textAt(i) === '=')
 
-      while (/^(\(|async)$/.test(textAt(name))) name++
-      bind(name, list?.kind === 'mark' ? (list.pair ?? -1) : at - 2)
-    }
+        if (value >= 0) add(at, valuesAt(value + 1))
+      }
+    } else if (text === '=') assign(at)
+    else if (text === ':=') add(at - 1, valuesAt(at + 1))
+    else if (/^[-+*/%&|^]=$/.test(text)) {
+      // `a += b`, and `a **= b`, whose first sign stands by itself.
+      spoil(at - 1, at)
+      spoil(at - 2, at - 1)
+    } else if (text === '=>') spoil(at - 1, at)
+    else if (
+      // `function f(a) {`, `(a): string => `, `catch (e) {`
+      !isPython &&
+      text === '(' &&
+      end !== undefined &&
+      /^(=>|[{:])$/.test(textAt(end + 1)) &&
+      !/^(if|for|while|switch)$/.test(textAt(at - 1))
+    )
+      spoil(at, end)
   }
   return variables
 }
@@ -235,15 +355,15 @@ function readVariables(tokens: Token[]) {
 /**
  * The strings that code spells out: its literals, and those with variables in them that
  * the code sets to literals, as `repo = "/x"` and `f"git -C {repo} log"`. Comments and
- * text that the code gets from elsewhere are not among them. `names` has the variables of
- * earlier code in the same interpreter, and gets those of this code.
+ * text that the code gets from elsewhere are not among them, nor is a string with a
+ * variable that gets such text anywhere. `names` has the variables of earlier code in the
+ * same interpreter, and gets those of this code.
  *
- * It reads the code as text and runs nothing. Where it reads wrong, a command is missing
- * from the list and gets a check of its own.
+ * It reads the code as text and runs nothing.
  */
 export function literalsOf(code: string, language: Language, names: Names = new Map()) {
   const tokens = readTokens(code, language)
-  const variables = readVariables(tokens)
+  const variables = readVariables(tokens, language === 'python')
   const known = new Map<string, string[]>()
 
   const valuesOf = (name: string): string[] => {
@@ -253,12 +373,11 @@ export function literalsOf(code: string, language: Language, names: Names = new 
     // For a variable that is set from itself.
     known.set(name, [])
 
-    const values = [
-      ...new Set([
-        ...(names.get(name) ?? []),
-        ...(variables.get(name) ?? []).flatMap(resolve),
-      ]),
+    const all = [
+      ...[names.get(name) ?? []].slice(names.has(name) ? 0 : 1),
+      ...(variables.get(name) ?? []).map(resolve),
     ]
+    const values = all.some(some => some.length === 0) ? [] : [...new Set(all.flat())]
 
     known.set(name, values)
     return values
@@ -280,10 +399,6 @@ export function literalsOf(code: string, language: Language, names: Names = new 
     tokens.flatMap(token => (token.kind === 'string' ? resolve(token.parts) : [])),
   )
 
-  for (const name of variables.keys()) {
-    const values = valuesOf(name)
-
-    if (values.length > 0) names.set(name, values)
-  }
+  for (const name of variables.keys()) names.set(name, valuesOf(name))
   return literals
 }

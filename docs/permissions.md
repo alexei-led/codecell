@@ -47,15 +47,15 @@ If you turn the sandbox on or off or change its settings, the next call restarts
 
 Auto mode reviews the whole script before it runs, as it does for a Bash command. Then it treats each `bash()` and `tool()` call in the script by what the review could see:
 
-| Call in the code                                                                                    | In auto mode                                                       |
-| --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| Spelled out: `bash("make lint")`, or put together from constants, as in `bash(f"rm -r {BUILD}")`    | Allowed with the code. No second review                            |
-| Only reads local files: `Read`, `Grep`, `Glob`, or a Bash command that Claude Code knows only reads | Allowed with the code                                              |
-| Has data from run time: `bash(f"rm {line}")` with a line of a file                                  | Reviewed by itself, because the script does not show what will run |
-| Any other tool, such as MCP, `WebFetch` or `Agent`                                                  | Reviewed by itself                                                 |
-| Any call, when an allow rule let the code run                                                       | Reviewed by itself, because nothing reviewed the code              |
+| Call in the code                                                                                          | In auto mode                                                       |
+| --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| Spelled out: `bash("make lint")`, or an f-string or template of constants, as in `bash(f"rm -r {BUILD}")` | Allowed with the code. No second review                            |
+| Only reads local files: `Read`, `Grep`, `Glob`, or a Bash command that Claude Code knows only reads       | Allowed with the code                                              |
+| Has data from run time: `bash(f"rm {line}")` with a line of a file                                        | Reviewed by itself, because the script does not show what will run |
+| Any other tool, such as MCP, `WebFetch` or `Agent`                                                        | Reviewed by itself                                                 |
+| Any call, when an allow rule let the code run                                                             | Reviewed by itself, because nothing reviewed the code              |
 
-Deny rules, ask rules and hooks come first and hold for every call. "Spelled out" holds for the command of `Bash` and for the path and text of `Edit` and `Write`. A call that leaves the sandbox, or that a hook changed, gets its own review. The card counts both: `4 allowed with the code, 2 checked separately`.
+Deny rules, ask rules and hooks come first and hold for every call. A variable that also gets run-time data, in this call or an earlier one, is no constant. "Spelled out" holds for the command of `Bash` and for the path and text of `Edit` and `Write`. A call that leaves the sandbox, or that a hook changed, gets its own review. The card counts both: `4 allowed with the code, 2 checked separately`.
 
 ### Auto mode and February 16, 2027
 
