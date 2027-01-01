@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.0 (2027-01-01)
 
 **Change your settings: the tool is now `mcp__codecell__Code`.** A rule, hook matcher or `tools` list with the old name `Code` has no effect. That includes a deny rule. The mod shows a line at the start of a session when your settings still have the old name in rules or hooks.
 
