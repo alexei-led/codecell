@@ -9,15 +9,28 @@ description: Patterns, traps and a standard-library cheat sheet for the Code too
 
 The description of the Code tool comes first: the user can ask for more or less of it. Without a word there:
 
-| Task                                              | Use                            |
-| ------------------------------------------------- | ------------------------------ |
-| One command: git, a build, a test run             | Bash                           |
-| Read a file that you must see whole               | Read                           |
-| One change in a source file                       | Edit                           |
-| Several changes, and the check after them         | Code, with `tool("Edit", ...)` |
-| Loop, parse, count, join, several dependent calls | Code                           |
+| Task                                              | Use                          |
+| ------------------------------------------------- | ---------------------------- |
+| One command: git, a build, a test run             | Bash                         |
+| Read a file that you must see whole               | Read                         |
+| One change in a source file                       | Edit                         |
+| Several changes, and the check after them         | Code, with `edit(path, ...)` |
+| Loop, parse, count, join, several dependent calls | Code                         |
 
-Change files from code with `tool("Edit")` or `tool("Write")`, not with `open()`: the user sees a diff of those only. Edit needs a `tool("Read")` of the file before it.
+Change files from code with `edit()` or `tool("Write")`, not with `open()`: the user sees a diff of those only.
+
+```python
+edit("src/app.py", [("limit = 30", "limit = 20"), ("def old(", "def new(")])
+```
+
+```ts
+await edit("src/app.ts", [
+  ["limit = 30", "limit = 20"],
+  ["old(", "fresh("],
+]);
+```
+
+`edit()` makes the changes in order, and none of them when an old text is not there exactly once. The error names that change, and the closest lines or the line numbers. To change every place, add `replace_all=True` (ts: `{ replaceAll: true }` as the last argument). It reads the file itself, so you need no `tool("Read")` before it.
 
 ## Work pattern
 
@@ -72,7 +85,7 @@ for (const r of settled)
   );
 ```
 
-`json`, `re`, `os`, `glob` and `Path` are imported in Python.
+Python has these without an import: `json`, `re`, `os`, `sys`, `glob`, `Path`, `time`, `datetime` (the module), `math`, `shutil`, `tempfile`, `itertools`, `statistics`, `collections`, `Counter`, `defaultdict`, `ThreadPoolExecutor`.
 
 Background job (`background: true`): put everything the job needs in its code, because it has no variables from your session. It returns at once, and a message brings the output. Do not poll. In a subagent, you can end your turn: the message wakes you, but your variables are gone then.
 
@@ -82,11 +95,12 @@ Subagents from code: `tool("Agent", description=..., prompt=..., subagent_type=.
 
 | Trap                                                                         | Do this                                                                                                                                                 |
 | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `bash("x")` as the last expression prints a quoted string with `\n` escapes  | `print(bash("x"))`, or `console.log`                                                                                                                    |
+| `json.loads(bash(cmd))` fails on a warning: stderr is in the text            | `bash(cmd).json()`. For JSON lines, parse `.data["stdout"]` line by line                                                                                |
+| A key or a type of the data is not what you thought                          | Print the type and keys of one record first: `print(type(d), list(d)[:20])`                                                                             |
 | Another plugin can shorten what `bash()` and `tool()` return                 | If a count looks too low, compare `len(out)` with the source                                                                                            |
 | `tool("Read", ...)` returns text with line numbers                           | Use `.data["file"]["content"]`, or `open()`                                                                                                             |
 | Esc or the time limit: Python usually keeps variables, TypeScript loses them | Keep in variables only what you can compute again, and keep each step short                                                                             |
-| Output over 30,000 bytes: the middle is cut                                  | Print less. If the message names a file with all of it, search that and do not run the code again                                                       |
+| Output over 20,000 bytes: the middle is cut                                  | Print less. If the message names a file with all of it, search that and do not run the code again                                                       |
 | A failed command gives the code 10,000 characters, without the middle        | To search its output, end the command with `; true`: `bash("make test 2>&1; true")`                                                                     |
 | `ModuleNotFoundError` / `Cannot find package`                                | The mod installs nothing. Use the standard library, or ask the user. Do not install a package for one script                                            |
 | A temporary file in the project                                              | Write it to `tempfile.gettempdir()` or `os.tmpdir()`: deleted with the interpreter. Another interpreter has another folder                              |

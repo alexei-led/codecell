@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+- `edit(path, [(old, new), ...])` changes a file through Claude Code's Edit. It makes all the changes, or none when an old text is not there exactly once, and then shows the closest lines. So does a failed `tool("Edit")`.
+- `bash(command).json()` parses the one JSON value of an output, also with stderr lines around it.
+- After an error Python names the variables that the code did not get to set. The traceback has one line for each of your own frames and none of the standard library's.
+- Python has more names without an import: `sys`, `time`, `datetime`, `math`, `shutil`, `tempfile`, `itertools`, `statistics`, `collections`, `Counter`, `defaultdict` and `ThreadPoolExecutor`. Each is loaded when the code first uses it.
+- **Printed output over 20,000 bytes is cut in the middle.** It was 30,000. The result still names a file with all of it, now for a background job too.
+- Claude is told to run a suite, a build or a wait of over 2 minutes in the background.
+- When the conversation is compacted, the summary lists the variables that are still there.
+- In auto mode, a text put together with `+` from constants counts as spelled out, as an f-string does: `bash("git -C " + repo + " log")`. So such a call needs no second review.
+- When auto mode's reviewer is busy, the call is tried once more. A refusal is never retried.
+- The code no longer reads `Shell cwd was reset to ...` after a command with `cd`.
+- A result as the last expression prints as its text. Python quoted it, and TypeScript printed an object.
+- Code that replaces `sys.stdout` no longer hides the output of the next calls.
+- Usage records also have the permission mode, the time until an interpreter was ready, and how many inner calls needed their own review. `scripts/usage.py --by mode` splits by it.
+
 ## 0.7.0 (2027-01-01)
 
 **Change your settings: the tool is now `mcp__codecell__Code`.** A rule, hook matcher or `tools` list with the old name `Code` has no effect. That includes a deny rule. The mod shows a line at the start of a session when your settings still have the old name in rules or hooks.

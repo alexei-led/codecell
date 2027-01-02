@@ -39,7 +39,7 @@ The mod registers the tool with `$.tool.register`, so its full name is `mcp__cod
 | `reset: true`, changed option or sandbox setting, `/cd` or a move to a worktree, mod reload, `/clear`, `/resume`, session end | lost   | lost                                            |
 | A subagent's turn ends                                                                                                        | lost   | lost                                            |
 
-After Esc, a time limit or a reset from the pane, the next result tells Claude that variables are lost. If an interpreter dies, the result has the end of what the code had printed.
+After Esc, a time limit or a reset from the pane, the next result tells Claude that variables are lost. Variables outlive a compaction of the conversation, and the mod asks for a list of them in the summary. If an interpreter dies, the result has the end of what the code had printed.
 
 ## Cleanup
 
@@ -48,6 +48,7 @@ After Esc, a time limit or a reset from the pane, the next result tells Claude t
 | Temporary files of the code (`tempfile`, `os.tmpdir()`) and captured output | `codecell.<random>` in the temp folder, one for each interpreter | When the interpreter ends. If something killed it first: at a start three days later |
 | Programs that the code left running                                         | the process group of the interpreter                             | Stopped when the interpreter ends, except a program that started its own session     |
 | Python bytecode of your modules                                             | not written, so no `__pycache__` in the project                  |                                                                                      |
+| All of a background job's output, when its message has a part of it         | a `codecell.<random>` folder of its own                          | At a start three days later                                                          |
 | Usage records                                                               | `usage.jsonl` in the plugin's data folder                        | At 10 MB the older half goes                                                         |
 
 An interpreter ends with the session, `/clear` or `/resume`, a reset, a changed option or a reload of the mod. `kernel/start.sh` does the cleanup. A file that the code writes to the project stays.
