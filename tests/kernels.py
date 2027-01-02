@@ -436,6 +436,7 @@ SCENARIOS = {
             Cell("sys.stdout.close(); sys.exit(3)", ok=False, has=("SystemExit: 3",)),
             Cell("sys.stdout.close(); raise KeyboardInterrupt", ok=False, has=("KeyboardInterrupt",)),
             Cell("raise ValueError('\\ud83d')", ok=False, has=("ValueError: ?",)),
+            Cell("sys.stdout.reconfigure(encoding='ascii'); raise ValueError('é')", ok=False, has=("ValueError: é",)),
             Cell("os.getpid() > 0", "True\n"),
         ]
     },

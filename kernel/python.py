@@ -82,7 +82,7 @@ def _redirect_standard_streams():
             stream.reconfigure(errors="replace")  # an error can hold half an emoji
 
 
-_streams = {"stdout": sys.stdout, "stderr": sys.stderr}
+_streams: "dict[str, Any]" = {"stdout": sys.stdout, "stderr": sys.stderr}
 
 
 def _mend_streams():
@@ -98,7 +98,8 @@ def _mend_streams():
     for fd, name in enumerate(_streams, 1):
         os.dup2(_capture.fileno(), fd)
         with contextlib.suppress(Exception):
-            _streams[name].flush()  # raises when it is closed or detached
+            # It also flushes, and raises when it is closed or detached.
+            _streams[name].reconfigure(encoding="utf-8", errors="replace")
             if getattr(sys, name) is _streams[name]:
                 continue
         _streams[name] = open(fd, "w", encoding="utf-8", errors="replace", buffering=1, closefd=False)  # noqa: SIM115
