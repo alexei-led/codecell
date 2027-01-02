@@ -3,15 +3,16 @@ import { explain, isUnjudged } from './automode'
 import { listJobs, stopJob } from './jobs'
 import { describe, type ToolRequest } from './kernel'
 import { whileAsked } from './review'
-import { lineOf } from './text'
+import { cut, lineOf } from './text'
 import { TOOL } from './tool'
 
-/** The call in a few words, for the user: the tool and what it is about. */
-function brief(tool: string, input: Record<string, unknown>) {
+/** The call in a few words: the tool, and its command or the name of its file. */
+export function brief(tool: string, input: Record<string, unknown>) {
   const about = String(input.command ?? input.file_path ?? input.path ?? '')
-  const word = tool === 'Bash' ? about.trim().split(/\s+/)[0] : about.split('/').at(-1)
+  const what = tool === 'Bash' ? about : about.split('/').at(-1)
 
-  return lineOf(`${tool.slice(0, 40)} ${word?.slice(0, 30) ?? ''}`)
+  // One clean line: it is drawn, and it goes to the model.
+  return cut(lineOf(`${tool.slice(0, 40)} ${what}`), 60)
 }
 
 export type ToolReply =
@@ -99,6 +100,10 @@ export const sizeOf = (ran: { result?: unknown; text?: string }) =>
   (ran.result as { persistedOutputSize?: number } | undefined)?.persistedOutputSize ??
   ran.text?.length ??
   0
+
+/** Without Bash's line about a `cd`, which ends with each command here. */
+const withoutNotice = (text: string) =>
+  text.replace(/(^|\n)Shell cwd was reset to [^\n]*\s*$/, '')
 
 /**
  * How long the cell has waited on tools. Its time limit leaves this out, and calls
@@ -191,7 +196,7 @@ export async function runTool(
       /^\.\.\. \[\d+ characters truncated\] \.\.\.$/m.test(ran.text ?? '')
     )
       tally.cut.add(brief(tool, input))
-    return { error: ran.text ?? 'the tool failed' }
+    return { error: withoutNotice(ran.text ?? 'the tool failed') }
   }
   if (tool === 'Edit' || tool === 'Write') {
     const path = String(input.file_path)
@@ -211,5 +216,5 @@ export async function runTool(
 
   if (unsavedOutputNote) tally.cut.add(brief(tool, input))
 
-  return { text: ran.text, data: ran.result, saved }
+  return { text: ran.text && withoutNotice(ran.text), data: ran.result, saved }
 }

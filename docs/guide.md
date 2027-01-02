@@ -11,10 +11,12 @@
 - A call returns the text that the model would read. `.data` holds the structured result.
 - Python also takes a call as TypeScript writes it, `await tool("Read", {"file_path": p})`, and finds the data without `.data`: `r.stdout`, `r["file"]`. Top-level `await` works for other code too. Each call to `Code` has an event loop of its own, so a task does not go on in the next one.
 - A refused or failed call raises `ToolError`. [`bash(command, check=False)`](#failed-commands) returns a failed command instead.
-- Python has `json`, `re`, `os`, `glob` and `Path` imported.
+- `edit(path, old, new)`, or `edit(path, [(old, new), ...])` for several changes, goes through Claude Code's Edit. In TypeScript: `await edit(path, [[old, new]])`. It makes all the changes or none: each old text must be in the file exactly once, else the error shows the closest lines. `replace_all=True` (TypeScript: `{ replaceAll: true }`) changes each place.
+- `bash(command).json()` is the JSON value in the output, also with lines of stderr around it.
+- Python has `json`, `re`, `os`, `glob` and `Path`, and loads `sys`, `time`, `datetime`, `math`, `shutil`, `tempfile`, `itertools`, `statistics`, `collections`, `Counter`, `defaultdict` and `ThreadPoolExecutor` when the code names them.
 - Code cannot start another `Code` call.
-- The last expression is printed. In Python it is the `repr`, so use `print()` for text.
-- Printed output over 30,000 bytes is cut in the middle. The result names the lines that were cut and a file that holds all of it, up to 10 MB. The file goes with the interpreter, so a background job has none.
+- The last expression is printed. In Python it is the `repr`, so use `print()` for text. The result of a call prints as its text.
+- Printed output over 20,000 bytes is cut in the middle. The result names the lines that were cut and a file that holds all of it, up to 10 MB. The file goes with the interpreter. That of a background job stays for 3 days.
 - `bash()` gives the code the whole output, also when it is long. Claude Code cuts it only for the model.
 - Two outputs reach the code cut, and the result says so. Of a command that fails, Claude Code gives about 10,000 characters, without the middle: end the command with `; true` to get all of it. Of a long output that it could not save to disk, it gives the start.
 - The `Read` text has line numbers. `.data["file"]["content"]` has the file as it is.
@@ -112,115 +114,108 @@ The wait does not count toward the time limit of the call. Each subagent costs t
 
 ## What you see
 
-Each call is a card. The title says what the code does, in the words of Claude.
+Each call is a card. Its first line has a state symbol, what the code does in the words of Claude, the language and the time it ran. The row by the prompt, the pane and `/codecell` use the same symbols.
 
-| State   | The card shows                                                                                                              |
-| ------- | --------------------------------------------------------------------------------------------------------------------------- |
-| Running | the first 8 lines of code, and after 3 seconds the time and the latest tool call                                            |
-| Done    | the output and one dim line: `0.8 s · 2 calls · edited a.ts · 38k chars stayed in the code`                                 |
-| Failed  | a red frame and the end of the output. For Python also the code around the failing line; a TypeScript error quotes the line |
+| Symbol | The call                                 |
+| ------ | ---------------------------------------- |
+| `✓`    | ended well                               |
+| `⚠`    | ended well, but a call in it was refused |
+| `✗`    | failed, was refused or reached its limit |
+| `■`    | was stopped                              |
+| `●`    | runs                                     |
+| `⏸`    | waits for your answer to its dialog      |
 
-How to open a card:
+| State   | The card shows                                                                                                                                   |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Running | the first 3 lines of code. After 3 seconds also the run time against the limit, the tool call under way and how many calls ran                   |
+| Done    | up to 3 lines of output, the changed files, and one dim line: `▸ 12 more lines · 28 lines of code · 27 calls: Read 11, Edit 9, +1`               |
+| Failed  | a red frame, the error, the line of the code that failed, and `▸ traceback, 9 lines · code, 28 lines`. With no error line: the end of the output |
+
+A failed command that the code took with [`check=False`](#failed-commands) is normal work: the card stays `✓` and says `2 of 27 calls failed`.
+
+An open card has all of the code and output, all diffs and the facts: the time, the calls, and how many characters "stayed in the code". That counts what tool calls returned to the code. It is the most that the tool can have saved, not a measured saving.
 
 | Layout                             | Click `▸`                                    | `Ctrl+O`                                                 |
 | ---------------------------------- | -------------------------------------------- | -------------------------------------------------------- |
 | Fullscreen (`"tui": "fullscreen"`) | opens and folds that card                    | opens all cards, if `verbose` is off                     |
 | Other                              | not possible: the terminal reports no clicks | opens all cards. With `verbose` on, they are always open |
 
-A card draws the diff of what the code changed with `tool("Edit")` and `tool("Write")`, up to 24 lines; open the card for more. For a new file it gives only the name. "Edited" names the files. The diffs of the last 20 calls stay, until a reload. A card does not show what plain code wrote, as with `open()`: use `git diff` for that. A yellow line tells you when commands of the code asked to run outside the sandbox.
-
-"Stayed in the code" counts what tool calls returned to the code. It is the most that the tool can have saved, not a measured saving.
-
-<img alt="A running card shows 8 lines of code and: running 00:06, 2 calls, Bash wc. The row by the prompt shows the call, one background job and a Code button." src="assets/screen-running.png" width="840">
-
-<!-- Screenshot: a card with a title and a Python call that runs bash('wc -l ...') and time.sleep(4) for each file in logs/. Under the code: "running 00:06, 2 calls, Bash wc". The row by the prompt reads "py 00:06, 2 calls, 1 job 00:13" with the button "Code". -->
+A card has one line for each file that the code changed with `tool("Edit")` and `tool("Write")`, such as `M hooks/limits.ts +4 -4`, with `A` for a new file. A folded card draws the diffs too when all of them have at most 12 lines; an open one draws up to 200 lines. The diffs of the last 20 calls stay, until a reload. A card does not show what plain code wrote, as with `open()`: use `git diff` for that. A yellow line, also on a folded card, tells you when commands of the code asked to run outside the sandbox.
 
 ### The row by the prompt
 
-The row appears for a long call, a background job or a problem, and only then. A problem is a call that was refused, crashed or reached its time limit. It stays until your next prompt, or until you press `dismiss`. A click on the row opens the pane.
+The row appears for a long call, a background job, a dialog that code waits for or a problem, and only then.
 
-<img alt="The code tried bash('rm build/old.log'). The card and the row by the prompt say refused: Bash rm. The row has the buttons Code and dismiss." src="assets/screen-refused.png" width="840">
+```text
+● py 00:42/120s  Run lint and tests · Bash make test   +1 job 03:10
+⏸ py 01:05  waits for you: Bash git push
+✗ Update the version: Edit: String to replace not found   [dismiss]
+```
 
-<!-- Screenshot: Python code calls bash('rm build/old.log') in a try block. The output is "Bash: Permission to use Bash with command rm build/old.log has been denied." The dim line reads "0.0 s, refused: Bash rm". The row by the prompt reads "refused: Bash rm" in red, with the buttons "Code" and "dismiss". -->
+A problem is an error, a refused call, a crash or a time limit. An error of the code goes when the next call starts. The others stay until your next prompt, or until you press `dismiss`. A click on the row opens the pane, on the call with the problem.
+
+The row says `waits for you` only when Claude Code reports an open permission dialog for a call from the code. It does not hear of every dialog; then the call shows as running.
 
 ### The pane
 
-`/codecell` (or `/code-cell`) and a click on the row open the pane, also while Claude works. Its first line has the version of the mod, what runs and whether the sandbox is on.
+`/codecell` (or `/code-cell`) and a click on the row open the pane, also while Claude works.
 
-<img alt="The Home tab: a Python card that runs and a TypeScript card, a running call with a stop button and a bar of its time limit, a background job, recent calls and the versions." src="assets/screen-pane.png" width="840">
+```text
+codecell 0.8.0  py 3.15.2 · bun 1.5.0 · sandbox on
 
-<!-- Screenshot of the pane, tab "1 Home": cards for Python (running, 3.15.2, .venv/bin/python) and TypeScript (idle, Bun 1.5.0); a running Python call with its stop button and a bar of its time limit; job1 with stop and copy path; recent calls; the versions of Python, Bun, uv and Claude Code. -->
+RUNNING
+● py   Run lint and tests                   00:42/120s  [stop]
+       Bash make test · 3 calls
+● job1 Watch the deploy           03:10  [stop] [copy path]
 
-| Tab      | Content                                                                                                                                          |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Home     | A problem, both interpreters, the running call, background jobs, the last calls, versions                                                        |
-| Calls    | The last 20 calls. Open one to see its code and output, copy the code, or go to it in the transcript.                                            |
-| Stats    | Calls, errors and savings over 24 hours, 7 days or all records. [Statistics](#statistics)                                                        |
-| Runtimes | The versions of Python, Bun, uv and Claude Code, where Python comes from, the sandbox, and which tools the code called                           |
-| Settings | The [options](install.md#configure). Change them with `‹` `›`, `-` `+` or a click, then save. A save loads the mod again, so variables are lost. |
+CALLS (20 kept)                         ○ py idle  [reset]
+✗ 15:06 Update the version               Edit: not found
+⚠ 15:05 Remove the old log           refused: Bash rm bui…
+✓ 15:04 Rename the limit option             3 files  3.4s
+```
 
-The bar of a running call measures its time limit. Like the limit, it counts the time the code runs, not the time it waits for tools.
+Its first line has the version of the mod, the versions of Python and Bun if they fit, and whether the sandbox is on. Then come the running call and the background jobs, then the last 20 calls. Open a call to see its code and output, to copy the code or to go to it in the transcript. The run time of the running call, like its time limit, does not count the time it waits for tools.
 
-<img alt="The Runtimes tab: Python and Bun with their versions, uv, Claude Code and the sandbox, and a bar chart of the tools that code called." src="assets/screen-runtimes.png" width="840">
-
-<!-- Screenshot of the tab "4 Runtimes": Python 3.15.2 from .venv/bin/python, Bun 1.5.0 for TypeScript and JavaScript, uv 0.14.0, Claude Code 2.1.358, sandbox on, and "Read 5" under "Called from code". -->
-
-Versions show when the pane opens. To read them, the mod runs `uv`, `bun` and `python3` with `--version`. It runs nothing of your project for this: not a program inside it or in the active virtual environment, and not a `python` or `bun` command that you set yourself. For Python it reads `pyvenv.cfg` or `.python-version`. A `○` marks a version that is not confirmed: the pane shows the exact interpreter once one holds your variables.
-
-<img alt="The Settings tab: three time limits with arrows and bars, and the choices use and steer." src="assets/screen-settings.png" width="840">
-
-<!-- Screenshot of the tab "5 Settings": timeout 120 s, maxTimeout 600 s and backgroundTimeout 3600 s, each with arrows and marked default; use with low, balanced (chosen), high and max; steer with auto (chosen), deny, hint and off. The Python and Bun commands are below, out of sight. -->
-
-| Key                 | Action                                                                           |
-| ------------------- | -------------------------------------------------------------------------------- |
-| `1` to `5`, `←` `→` | Change the tab                                                                   |
-| `j` `k`, `tab`      | Go to the next or previous item                                                  |
-| `enter`             | Open or press the item                                                           |
-| `s`                 | Stop the running call. In Settings: save                                         |
-| `x`                 | Stop the oldest job. Claude learns it with your next prompt, and no turn starts. |
-| `r`                 | Reset the idle interpreters (asks first)                                         |
-| `d`                 | Dismiss a problem                                                                |
-| `-` `+`, `z`        | In Settings: change the value of a row, revert                                   |
-| `v`                 | In Runtimes and Stats: read again                                                |
-| `o` `e` `s`, `p`    | In Stats: overview, errors, savings, period                                      |
-| `t`, `c`            | In an open call: go to it in the transcript, copy its code                       |
-| `?`                 | Show all keys                                                                    |
-| `esc`               | Back. In a list: close                                                           |
+| Key            | Action                                                                           |
+| -------------- | -------------------------------------------------------------------------------- |
+| `j` `k`, `tab` | Go to the next or previous item                                                  |
+| `enter`        | Open or press the item. The pane opens on the newest call                        |
+| `s`            | Stop the running call                                                            |
+| `x`            | Stop the oldest job. Claude learns it with your next prompt, and no turn starts. |
+| `r`            | Reset the idle interpreters (asks first)                                         |
+| `b`, `t`, `c`  | In an open call: back, go to it in the transcript, copy its code                 |
+| `esc`          | Back. In the list: close                                                         |
 
 In fullscreen, everything also works with the mouse. If the pane has no focus, click it or press `ctrl+x tab`. Code and output of past calls stay in memory only, so a reload of the mod drops them from the pane.
 
+Versions are read when the pane opens and for `/codecell runtimes`. To read them, the mod runs `uv`, `bun` and `python3` with `--version`. It runs nothing of your project for this: not a program inside it or in the active virtual environment, and not a `python` or `bun` command that you set yourself. For Python it reads `pyvenv.cfg` or `.python-version`.
+
 ### The command
 
-| Type                             | Does                                               |
-| -------------------------------- | -------------------------------------------------- |
-| `/codecell`                      | Opens the pane                                     |
-| `/codecell status`               | Says what runs                                     |
-| `/codecell runtimes`             | Lists the versions                                 |
-| `/codecell doctor`               | The same, with what to do about a missing one      |
-| `/codecell calls [n]`            | Lists the last calls                               |
-| `/codecell stats [days]`         | Calls, errors and savings, 7 days by default       |
-| `/codecell get [option]`         | Shows options                                      |
-| `/codecell set <option> <value>` | Changes an option, the same one that `/config` has |
-| `/codecell unset <option>`       | Puts the default back                              |
-| `/codecell stop [cell\|job1]`    | Stops the running call or a job                    |
-| `/codecell reset`                | Resets the idle interpreters (asks first)          |
-| `/codecell help`                 | Lists these                                        |
+| Type                             | Does                                                                  |
+| -------------------------------- | --------------------------------------------------------------------- |
+| `/codecell`                      | Opens the pane                                                        |
+| `/codecell status`               | Says what runs                                                        |
+| `/codecell runtimes`             | Lists the versions. A `○` marks one that is not confirmed             |
+| `/codecell doctor`               | The same, with what to do about a missing or broken one               |
+| `/codecell calls [n]`            | Lists the last calls                                                  |
+| `/codecell stats [days]`         | [Calls, errors and savings](#statistics), 7 days by default           |
+| `/codecell get [option]`         | Shows options                                                         |
+| `/codecell set <option> <value>` | Changes an [option](install.md#configure), the same one `/config` has |
+| `/codecell unset <option>`       | Puts the default back                                                 |
+| `/codecell stop [cell\|job1]`    | Stops the running call or a job                                       |
+| `/codecell reset`                | Resets the idle interpreters (asks first)                             |
+| `/codecell help`                 | Lists these                                                           |
 
 Once you type a letter of a word, the prompt suggests the rest under Claude Code's own suggestions. Pick a row with `↓` and take it with `tab`.
 
-A change asks first when it would lose variables or end a run. A change of `python` or `bun` always asks, because it names a program that runs. It works only at the prompt of the session and in the pane in your terminal, not from Remote Control or the SDK. Under `claude -p` nobody can answer, so such a change is not saved.
+A change of an option loads the mod again, so variables are lost. It asks first when it would lose variables or end a run. A change of `python` or `bun` always asks, because it names a program that runs. It works only at the prompt of the session, not from Remote Control or the SDK. Under `claude -p` nobody can answer, so such a change is not saved.
 
 ## Statistics
 
-The Stats tab and `/codecell stats` read the [usage records](development.md#usage-records) of this machine. They need `python3` or uv outside the project: a Python of the project does not run.
+`/codecell stats` reads the [usage records](development.md#usage-records) of this machine, split by project. It shows `Code` and Bash calls and how many ended well, what tool calls in code returned and did not print, why calls did not end well, and Bash calls that could have been `Code`. The saving is an upper bound: with Bash, the model might have asked for less. Records from before 0.6.0 have no error reason and show as `error`.
 
-| View     | Shows                                                                                                  |
-| -------- | ------------------------------------------------------------------------------------------------------ |
-| Overview | `Code` and Bash calls, how many ended well, characters that were not printed, what to look at, by day  |
-| Errors   | Why `Code` calls did not end well, and the last failed calls of this conversation                      |
-| Savings  | What tool calls in code returned and what the model got, `Code` next to Bash, the tools that code used |
-
-The saving is an upper bound: with Bash, the model might have asked for less. Records from before 0.6.0 have no error reason and show as `error`.
+It needs `python3` or uv outside the project: a Python of the project does not run.
 
 ## Libraries
 

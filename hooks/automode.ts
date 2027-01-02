@@ -36,9 +36,9 @@ const NO_VERDICT =
 async function adviceOn($: EngineInterface, deny: string) {
   if (/that agent has no tool named/i.test(deny)) return NO_TOOL
   // Without a gateway a failed review is an outage, which passes.
-  if (/cannot determine the safety of/i.test(deny))
+  if (isUnanswered(deny))
     return (await $.env.get('ANTHROPIC_BASE_URL')) ? REVIEWER : undefined
-  if (!isUnjudged(deny)) return undefined
+  if (!isUnread(deny)) return undefined
 
   const name = await blocker($)
 
@@ -47,9 +47,17 @@ async function adviceOn($: EngineInterface, deny: string) {
     : NO_VERDICT
 }
 
-/** Whether auto mode had no verdict on a call, which then did not run. */
-export const isUnjudged = (deny: string) =>
-  /safety check cannot judge this call/i.test(deny)
+// The engine's whole phrase: the reason of a refusal can have a part of it.
+const isUnanswered = (deny: string) =>
+  /so auto mode cannot determine the safety of/i.test(deny)
+
+const isUnread = (deny: string) => /safety check cannot judge this call/i.test(deny)
+
+/**
+ * Whether auto mode had no verdict on a call, which then did not run: its check could not
+ * read the call, or did not answer.
+ */
+export const isUnjudged = (deny: string) => isUnread(deny) || isUnanswered(deny)
 
 /** Adds to a refusal what to do about it, where that is known. Never throws. */
 export async function explain($: EngineInterface, deny: string) {

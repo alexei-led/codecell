@@ -13,7 +13,7 @@ export const OPTIONS = {
   },
   maxTimeout: {
     about: 'seconds, the most a call can ask for',
-    values: ['600', '900', '1140'],
+    values: ['600', '1200', '1800'],
     step: 60,
   },
   backgroundTimeout: {
@@ -74,8 +74,8 @@ export const isProgram = (name: OptionName) => name === 'python' || name === 'bu
 
 export type Values = Record<OptionName, string | number>
 
-/** Claude Code ends a hook's work after 20 minutes, and the call with it. */
-export const LONGEST = 1140
+/** The longest call that was seen to end well, on Claude Code 2.1.358. */
+export const LONGEST = 1800
 
 export type Manifest = { version: string; defaults: Values }
 

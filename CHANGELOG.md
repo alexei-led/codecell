@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.8.0 (2027-01-02)
+
+- `edit(path, [(old, new), ...])` changes a file through Claude Code's Edit. It makes all the changes, or none when an old text is not there exactly once, and then shows the closest lines. So does a failed `tool("Edit")`.
+- `bash(command).json()` parses the one JSON value of an output, also with stderr lines around it.
+- After an error Python names the variables that the code did not get to set. The traceback has one line for each of your own frames and none of the standard library's.
+- Python has more names without an import: `sys`, `time`, `datetime`, `math`, `shutil`, `tempfile`, `itertools`, `statistics`, `collections`, `Counter`, `defaultdict` and `ThreadPoolExecutor`. Each is loaded when the code first uses it.
+- **Printed output over 20,000 bytes is cut in the middle.** It was 30,000. The result still names a file with all of it, now for a background job too.
+- `maxTimeout` can go up to 1800 seconds. It was 1140.
+- Claude is told to run a suite, a build or a wait of over 2 minutes in the background.
+- When the conversation is compacted, the summary lists the variables that are still there.
+- In auto mode, a text put together with `+` from constants counts as spelled out, as an f-string does: `bash("git -C " + repo + " log")`. So such a call needs no second review.
+- When auto mode's reviewer is busy, the call is tried once more. A refusal is never retried.
+- The code no longer reads `Shell cwd was reset to ...` after a command with `cd`.
+- A result as the last expression prints as its text. Python quoted it, and TypeScript printed an object.
+- Code that replaces `sys.stdout` no longer hides the output of the next calls.
+- **New cards.** A folded card is about seven lines: a symbol for the state (`✓` `⚠` `✗` `■`), up to three lines of output, the changed files and one line for the rest. A failed card shows the error and the line of code first. A running one shows the tool call under way and the time against the limit.
+- **The pane is one view:** what runs and the last 20 calls. The Stats, Settings and Runtimes tabs are gone. `/codecell stats`, `set`, `runtimes` and `doctor` print the same, and `/config` changes options.
+- The row by the prompt and the card say when code waits for your answer to a permission dialog.
+- An error of the code shows in the row by the prompt until the next call.
+- A refused or cut command is named with its arguments, not only its first word.
+- Usage records also have the permission mode, the time until an interpreter was ready, and how many inner calls needed their own review. `scripts/usage.py --by mode` splits by it.
+
 ## 0.7.0 (2027-01-01)
 
 **Change your settings: the tool is now `mcp__codecell__Code`.** A rule, hook matcher or `tools` list with the old name `Code` has no effect. That includes a deny rule. The mod shows a line at the start of a session when your settings still have the old name in rules or hooks.

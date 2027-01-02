@@ -74,6 +74,30 @@ def by_command(call):
     return {"error": errors[command]} if command in errors else ran(call)
 
 
+def says(text):
+    return lambda _call: {"text": text}
+
+
+class Files:
+    """Stands in for Read and Edit. `no` in a new text is refused."""
+
+    def __init__(self):
+        self.calls = []
+
+    def __call__(self, call):
+        given = call["input"]
+        self.calls.append(call["tool"])
+        path = Path(given["file_path"])
+        if call["tool"] == "Read":
+            return {"text": "", "data": {"file": {"filePath": str(path)}}}
+        if "no" in given["new_string"]:
+            return {"error": "denied"}
+        if given["old_string"] not in path.read_text():
+            return {"error": "<tool_use_error>String to replace not found in file."}
+        path.write_text(path.read_text().replace(given["old_string"], given["new_string"]))
+        return {"text": "ok"}
+
+
 def interrupt(_call):
     """The mod's answer to Esc: an interrupt, and no result."""
     return None
@@ -101,6 +125,7 @@ class Kernel:
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE if pipe_errors else None,
             encoding="utf-8",
+            errors="backslashreplace",  # half of an emoji, as JSON.stringify sends it
             cwd=cwd,
         )
         self.cells = 0
@@ -189,8 +214,8 @@ def table(rows):
     ]
 
 
-# 15,000 bytes at each end stay.
-BIG = {"has": ("bytes cut, lines 1612 to 18637. All of it is in ", "line 1610\n", "line 19999\n")}
+# 10,000 bytes at each end stay.
+BIG = {"has": ("bytes cut, lines 1112 to 19091. All of it is in ", "line 1110\n", "line 19999\n")}
 WHOLE = len(Path(__file__).read_text())
 
 SCENARIOS = {
@@ -297,7 +322,7 @@ SCENARIOS = {
                 "open(whole).read().split('\\n')[10000]",
                 "'line 10000'\n",
             ),
-            Cell("print('y' * 200000)", has=("[170001 bytes cut, lines 1 to 1. ",)),
+            Cell("print('y' * 200000)", has=("[180001 bytes cut, lines 1 to 1. ",)),
         ],
         "ts": [
             Cell("for (let i = 0; i < 20000; i++) console.log('line', i)", **BIG),
@@ -394,6 +419,25 @@ SCENARIOS = {
         "py": [
             Cell("import os, sys\nprint('a')\nwith open(os.devnull, 'w') as sys.stdout: print('b')", "a\n"),
             Cell("print('c')", "c\n"),
+            Cell("import io, sys\nsys.stdout = io.StringIO()\nprint('kept out')", ""),
+            Cell("print('d')", "d\n"),
+            # These share the buffer, or the descriptor, and close it when they go.
+            Cell(
+                "sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8')\nprint('e')\n1 / 0",
+                ok=False,
+                has=("e\n", "ZeroDivisionError"),
+            ),
+            Cell("sys.stdout = io.TextIOWrapper(sys.stdout.detach(), encoding='utf-8')\nprint('f')", "f\n"),
+            Cell("sys.stdout = open(1, 'w')\nprint('g')", "g\n"),
+            Cell("sys.stdout = sys.stderr = open(1, 'w')\nprint('h')", "h\n"),
+            Cell("sys.stderr = io.TextIOWrapper(sys.stdout.buffer)\nprint('i')", "i\n"),
+            Cell("with open(1, 'w') as f: f.write('j\\n')", "j\n"),
+            Cell("f = open(os.devnull); print(f.fileno() > 2); os.system('echo k')", has=("True\n", "k\n")),
+            Cell("sys.stdout.close(); sys.exit(3)", ok=False, has=("SystemExit: 3",)),
+            Cell("sys.stdout.close(); raise KeyboardInterrupt", ok=False, has=("KeyboardInterrupt",)),
+            Cell("raise ValueError('\\ud83d')", ok=False, has=("ValueError: ?",)),
+            Cell("sys.stdout.reconfigure(encoding='ascii'); raise ValueError('é')", ok=False, has=("ValueError: é",)),
+            Cell("os.getpid() > 0", "True\n"),
         ]
     },
     "a forked child does not end the cell": {
@@ -418,7 +462,7 @@ SCENARIOS = {
                 "async def g(i): return i\nts = [asyncio.create_task(g(i)) for i in (1, 2)]\nawait asyncio.gather(*ts)",
                 "[1, 2]\n",
             ),
-            Cell("await bash('ls', {'timeout': 9})", "'ran ls'\n"),
+            Cell("await bash('ls', {'timeout': 9})", "ran ls\n"),
             Cell("r.file", "'a'\n"),
         ]
     },
@@ -426,13 +470,13 @@ SCENARIOS = {
         "py": [
             Cell("import shutil, tempfile; shutil.rmtree(tempfile.gettempdir())"),
             Cell("open(tempfile.mkstemp()[1]).read()", "''\n"),
-            Cell("shutil.rmtree(tempfile.gettempdir()); print('y' * 200000)", has=("[170001 bytes cut] ...",)),
+            Cell("shutil.rmtree(tempfile.gettempdir()); print('y' * 200000)", has=("[180001 bytes cut] ...",)),
         ],
         "ts": [
             Cell("const fs = await import('node:fs'), at = process.env.TMPDIR; fs.rmSync(at, { recursive: true })"),
             Cell("fs.existsSync(at)", "true\n"),
             Cell(
-                "fs.rmSync(at, { recursive: true }); console.log('y'.repeat(200000))", has=("[170001 bytes cut] ...",)
+                "fs.rmSync(at, { recursive: true }); console.log('y'.repeat(200000))", has=("[180001 bytes cut] ...",)
             ),
         ],
     },
@@ -568,7 +612,28 @@ SCENARIOS = {
         ]
     },
     "modules that cells often forget to import are there": {
-        "py": [Cell("json.dumps([bool(re.match('a', 'a')), os.sep, Path('a').name, glob.escape('x')])")]
+        "py": [
+            Cell("json.dumps([bool(re.match('a', 'a')), os.sep, Path('a').name, glob.escape('x')])"),
+            Cell("def f(): return Counter('aab')['a'], statistics.mean([1, 3])\nf()", "(2, 2)\n"),
+            # The cell's own name stays.
+            Cell("from datetime import datetime"),
+            Cell("datetime(2027, 1, 2).year", "2027\n"),
+        ]
+    },
+    "a result prints as its text": {
+        "py": [Cell("bash('ls')", "ran ls\n"), Cell("[bash('ls')]", "['ran ls']\n")],
+        "ts": [Cell("await bash('ls')", "ran ls\n"), Cell("console.log([await bash('ls')])", '[\n  "ran ls"\n]\n')],
+    },
+    "an error shows the code's own frames, not the library's": {
+        "py": [Cell("def f(): return json.loads('x')\nf()", ok=False, has=("in f",), lacks=("decoder.py", "^^^"))]
+    },
+    "an error says what it left unset": {
+        "py": [
+            Cell("a = 1\n1 / 0\nb = 2\ndef c(): d = 1", ok=False, has=("the error: b, c\n",)),
+            Cell("a", "1\n"),
+            Cell("b = '\ud83d'", ok=False, has=("UnicodeEncodeError",)),
+            Cell("a", "1\n"),
+        ]
     },
     "code can exit": {
         "py": [Cell("exit()", ""), Cell("1 + 1", "2\n")],
@@ -613,6 +678,105 @@ def test_a_cell_does_not_wait_for_a_command_it_left_running(project):
     kernel.close()
 
 
+JSON_IN_TEXT = [
+    # the text, then the value or what the error says
+    ('{"a": 1}', {"a": 1}),
+    ('[warn] old\n[12:30] x\n[\n  {\n    "a": "]"\n  }\n]\nhint: new', [{"a": "]"}]),
+    ('[\n{\n"a":1\n},\n{\n"b":2\n}\n]\nwarn', [{"a": 1}, {"b": 2}]),
+    ('[{"a":1},\n{"a":2}]\nwarn', [{"a": 1}, {"a": 2}]),
+    ('{"a": 1}\n{"a": 2}', "2 JSON values"),
+    # A part of a value that is cut or broken is not the value.
+    ('[\n  {"a": 1}\n', "no JSON value"),
+    ('[\n{"a":1},\n{"b":2}\n', "no JSON value"),
+    ('[\n{"a":1},\n{"b":2}\n][]', "no JSON value"),
+    ('[\n{"a":1}\n{"b":2}\n]', "no JSON value"),
+    ('[{"a":"x\ty"},\n{"b":2},\n{"c":3}\n]', "no JSON value"),
+    ('[{"a":1} {"b":2},\n{"c":3}\n]', "no JSON value"),
+    ('[{"a":"cut\n{"b":2}\n]', "no JSON value"),
+    ('{"a":1},\n{"b":2}\n', "no JSON value"),
+    ('Result:\n{"a": 1}\nwarn', {"a": 1}),
+]
+
+
+@pytest.mark.parametrize("language", ["py", "ts"])
+@pytest.mark.parametrize(("text", "expected"), JSON_IN_TEXT)
+def test_json_finds_the_one_value_between_other_lines(shared, language, text, expected):
+    code = "print(json.dumps(bash('x').json(), separators=(',', ':')))"
+    if language == "ts":
+        code = "console.log(JSON.stringify((await bash('x')).json()))"
+    if isinstance(expected, str):
+        cell = Cell(code, ok=False, has=(expected,), reply=says(text))
+    else:
+        cell = Cell(code, json.dumps(expected, separators=(",", ":")) + "\n", reply=says(text))
+    shared(language).check(cell)
+
+
+EDITS = [
+    # changes, whether it works, what the file then has, what the error says
+    ([("one = 1", "one = 9"), ("one = 9", "one = 8")], True, "one = 8\ntwo = 2\ntwo = 2\n", ()),
+    ([("one = 1", "x"), ("tow = 1", "y")], False, None, ("nothing was changed. Change 2 of 2", "not there")),
+    ([("one  =  1", "x")], False, None, ("The closest, from line 1:\none = 1",)),
+    ([("two = 2", "x")], False, None, ("2 times, at lines 2, 3",)),
+    ([("", "x")], False, None, ("empty",)),
+    (["on", "tw"], False, None, ("nothing was changed. The changes are", "on")),
+    ([("one = 1", "x"), ("two = 2\r\ntwo = 2", "y")], True, "x\ny\n", ()),
+    ([("one = 1", "x"), ("x", "no")], False, "x\ntwo = 2\ntwo = 2\n", ("denied", "1 of 2 changes are in")),
+]
+
+
+@pytest.mark.parametrize("language", ["py", "ts"])
+@pytest.mark.parametrize(("changes", "ok", "after", "says"), EDITS)
+def test_edit_makes_all_changes_or_says_which_one_cannot_be(shared, tmp_path, language, changes, ok, after, says):
+    path = tmp_path / "a.txt"
+    before = "one = 1\ntwo = 2\ntwo = 2\n"
+    path.write_text(before)
+    files = Files()
+    code = f"edit({json.dumps(str(path))}, {json.dumps(changes)})"
+    shared(language).check(Cell(code if language == "py" else f"await {code}", ok=ok, has=says, reply=files))
+    assert path.read_text() == (after or before)
+    assert files.calls[:1] != ["Edit"]  # a deny rule for the file holds
+
+
+@pytest.mark.parametrize("language", ["py", "ts"])
+def test_edit_takes_the_result_of_a_call_as_a_text(shared, tmp_path, language):
+    path = tmp_path / "a.txt"
+    path.write_text("one\ntwo\n")
+    files = Files()
+
+    def reply(call):
+        return {"text": call["input"]["command"]} if call["tool"] == "Bash" else files(call)
+
+    wait, name = ("", "str") if language == "py" else ("await ", "String")
+    code = f"p = {json.dumps(str(path))}\n{wait}edit(p, {wait}bash('one'), {wait}bash('1'))\n"
+    code += f"{name}({wait}edit(p, [['two', {wait}bash('2')]]))"
+    shared(language).check(Cell(code, reply=reply))
+    assert path.read_text() == "1\n2\n"
+
+
+@pytest.mark.parametrize("language", ["py", "ts"])
+def test_a_failed_edit_call_shows_the_closest_lines(shared, tmp_path, language):
+    path = tmp_path / "a.txt"
+    path.write_text("first\nlimit = 30\n")
+    given = json.dumps({"file_path": str(path), "old_string": "limit  = 30", "new_string": "x"})
+    code = f"tool('Edit', {given})" if language == "py" else f"await tool('Edit', {given})"
+    shared(language).check(Cell(code, ok=False, has=("from line 2:\nlimit = 30",), reply=Files()))
+
+
+@pytest.mark.parametrize("language", ["py", "ts"])
+def test_all_of_a_long_job_output_outlives_the_job(project, tmp_path, language):
+    kernel = Kernel(language, project, job=True, temp=tmp_path)
+    code = "for i in range(20000): print('line', i)"
+    if language == "ts":
+        code = "for (let i = 0; i < 20000; i++) console.log('line', i)"
+    done = kernel.check(Cell(code, **BIG))
+    kernel.close()
+    [whole] = tmp_path.iterdir()
+    # The name that start.sh looks for when it cleans up.
+    assert re.fullmatch(r"codecell\.\w{6}", whole.name)
+    assert str(whole) in done["output"]
+    assert next(whole.iterdir()).read_text().endswith("line 19999\n")
+
+
 @pytest.mark.parametrize(
     ("venv", "active", "tools"),
     [
@@ -652,7 +816,7 @@ def test_the_report_counts_what_the_records_hold(tmp_path):
     bash = {**code, "tool": "Bash"}
     records = [
         {**code, "outputChars": 10, "innerChars": 110, "innerCalls": {"Bash": 2}, "innerCharsByTool": {"Bash": 110}},
-        {**code, "outputChars": 1, "outcome": "error", "errorKind": "NameError", "innerFailed": 1},
+        {**code, "outputChars": 1, "outcome": "error", "errorKind": "NameError", "innerFailed": 1, "innerCovered": 3},
         {**bash, "outputChars": 2_000, "fullChars": 90_000, "advice": "big-output", "isHinted": True},
         {**bash, "outputChars": 5, "advice": "use-python", "isHinted": False},
         {**code, "at": "2000-01-01T00:00:00Z", "outputChars": 1},
@@ -668,15 +832,14 @@ def test_the_report_counts_what_the_records_hold(tmp_path):
         return subprocess.run(command, check=True, capture_output=True, text=True).stdout
 
     found = json.loads(report("--json"))
-    # The pane draws these with no check, so the names are those of its type.
-    fields = (root / "types/index.d.ts").read_text().split("export type Stats = {")[1].split("\n}")[0]
-    assert set(found) == set(re.findall(r"^  (\w+):", fields, re.M))
     assert (found["code"]["calls"], found["code"]["ok"], found["bash"]["big"]) == (2, 1, 1)
     assert (found["ops"], found["returned"], found["printed"], found["kept"]) == (2, 110, 10, 100)
     assert (found["errors"], found["tools"]) == ([["NameError", 1]], [["Bash", 2, 110]])
     assert (found["hints"], found["innerFailed"], found["days"]) == (1, 1, [[at[:10], 2, 100]])
     text = report("--by", "project")
+    assert re.search(r"^tool +project +calls", text, re.M)
     assert "Kept out of the conversation: 100 characters" in text
+    assert "3 tool calls in Code needed no check" in text
     assert "{'big-output': 1, 'use-python': 1}, told 1 times" in text
 
 
@@ -739,6 +902,8 @@ def test_the_interpreter_starts_on_the_system_python(project):
     """On macOS that is 3.9, the oldest that a user can have."""
     kernel = Kernel("system py", project)
     kernel.check(Cell("[r.ok for r in batch(['ls'])]", "[True]\n"))
+    (project / "a.txt").write_text("limit = 30\n")
+    kernel.check(Cell("edit('a.txt', 'limit  = 30', 'x')", ok=False, has=("The closest, from line 1",), reply=Files()))
     kernel.close()
 
 

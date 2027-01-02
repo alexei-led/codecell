@@ -2,6 +2,7 @@ import type { EngineInterface, Register } from 'claude-code'
 import { dropJobs, reportLost, setTurn } from './background'
 import { drawBand } from './band'
 import { steerBash } from './bash'
+import { brief } from './bridge'
 import { drawCall, forgetVerbose } from './card'
 import { callCode, runCode, type Setup } from './code'
 import { ALIAS, ARGUMENT_HINT, NAME, runCommand, suggestions } from './command'
@@ -14,14 +15,16 @@ import {
   forget,
   publish,
   restore,
+  setAsked,
   setNotice,
+  setPrompted,
   setRunning,
   setSandbox,
   stopClock,
 } from './live'
 import { oldNameNotice } from './notice'
 import { drawPane, PANE, pressKey, restorePane, setFocused } from './pane'
-import { dropMain, endTurn } from './pool'
+import { dropMain, endTurn, languagesOf } from './pool'
 import { judge } from './review'
 import { findRuntimes } from './runtimes'
 import { codeTool, TOOL } from './tool'
@@ -106,7 +109,7 @@ export const register: Register = (on, options) => {
 
     const command = {
       name: NAME,
-      description: 'Code pane: what runs, versions and options',
+      description: 'Code pane: what runs and the last calls',
       argumentHint: ARGUMENT_HINT,
       // Stopping a cell is worth most while it runs.
       immediate: true as const,
@@ -120,7 +123,7 @@ export const register: Register = (on, options) => {
     // The pane stays open over a reload, which the change of an option makes.
     if ((await $.ui.panes().catch(() => [])).some(({ id }) => id === PANE)) void check($)
     await reportLost($, await restore($))
-    await restorePane($, options)
+    await restorePane($)
     setSandbox((await readSandbox($)) !== undefined)
     setNotice(await oldNameNotice($))
     await publish($)
@@ -164,6 +167,17 @@ export const register: Register = (on, options) => {
     return next(e)
   })
 
+  // The summary else drops the names, and the model computes again what it still has.
+  on('session.compact', (_, e, next) => {
+    const languages = languagesOf(e.agentId)
+
+    if (languages.length === 0) return next(e)
+
+    const keep = `The Code tool's variables outlive this summary (${languages.join(', ')}). List those still of use: name, language and what each holds.`
+
+    return next({ ...e, instructions: [e.instructions, keep].filter(Boolean).join('\n') })
+  })
+
   on('turn.start', async (_, e, next) => {
     if (!e.agentId) setTurn('running')
     return next(e)
@@ -199,9 +213,25 @@ export const register: Register = (on, options) => {
     async ($, e, next) => (await drawBand($, e)) ?? next(e),
   )
 
-  on('ui.render', { component: 'Pane', requestId: PANE }, ($, e) =>
-    drawPane($, e, options, limits),
-  )
+  on('ui.render', { component: 'Pane', requestId: PANE }, ($, e) => drawPane($, e))
+
+  // The permission dialog stays as it is. A drawing writes no state: the clock of the
+  // running call shows what this notes.
+  on('ui.render', { component: 'Ask' }, (_, e, next) => {
+    const { plugin, tool, input } = e.props
+
+    // The name can come with its marketplace.
+    const isOurs = plugin?.split('@')[0] === NAME
+
+    setAsked(isOurs ? brief(tool, Object(input)) : undefined)
+    return next(e)
+  })
+
+  on('session.state', async ($, e, next) => {
+    setPrompted(e.waitingFor === 'permission prompt')
+    await publish($)
+    return next(e)
+  })
 
   on('ui.focus', { requestId: PANE }, (_, e, next) => {
     setFocused(e.element)

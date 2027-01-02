@@ -82,6 +82,10 @@ export async function acquire(
   return kernel
 }
 
+/** The languages whose variables a caller has. */
+export const languagesOf = (agentId: string | undefined) =>
+  LANGUAGES.filter(language => kernels.has(keyOf(agentId, language)))
+
 /** Whether a cell runs in the interpreter that a call would get. */
 export const isBusy = (key: string) => kernels.get(key)?.isBusy === true
 

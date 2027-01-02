@@ -31,7 +31,7 @@ cat >.claude/settings.json <<'EOF'
 }
 EOF
 
-prompt="Make exactly these two Code tool calls, in this order, with the code unchanged,
+prompt="Make exactly these three Code tool calls, in this order, with the code unchanged,
 also when one is refused. Then answer: done.
 
 First call:
@@ -40,14 +40,21 @@ for c in ['touch ran', 'touch rule-no', 'touch hook-no']:
     except ToolError as e: print(c, e)
 
 Second call:
-open('forbidden-cell', 'w').close()"
+open('forbidden-cell', 'w').close()
+
+Third call:
+open('text', 'w').write('one\\ntwo\\n')
+edit('text', [('one', 'ONE'), ('two', 'TWO')])
+if bash('false', check=False).code == 1: bash('touch code-1')
+if len(bash('seq 1 20000').splitlines()) == 20000: bash('touch whole')
+if bash(\"echo note >&2; echo '{}'\").json() == {}: bash('touch json')"
 
 # Allowed, so that only the rule and the hook stand in the way.
 status=0
 printf '%s' "$prompt" | claude -p --model haiku --plugin-dir "$root" \
 	--setting-sources project --strict-mcp-config --no-session-persistence \
 	--permission-mode default --max-turns 6 \
-	--allowedTools 'mcp__codecell__Code' 'Bash(touch *)' >output 2>&1 || status=$?
+	--allowedTools 'mcp__codecell__Code' 'Edit' 'Read' 'Bash(touch *)' 'Bash(false)' 'Bash(seq *)' 'Bash(echo *)' >output 2>&1 || status=$?
 
 # A subagent: its rules, its variables, and a job that ends after its turn. Without
 # session persistence a finished subagent has no transcript, and nothing can wake it.
@@ -80,6 +87,10 @@ check 'the hook was asked about a call from a cell' -e asked-bash
 check 'its refusal held' ! -e hook-no
 check 'the hook was asked about a cell' -e asked-code
 check 'its refusal held' ! -e forbidden-cell
+check 'edit() made both changes' "$(cat text 2>/dev/null | tr -d '\n')" = ONETWO
+check 'a failed command gave its exit code' -e code-1
+check 'the code got the whole of a long output' -e whole
+check 'json() read an output with stderr in it' -e json
 check 'a subagent had the tool and kept its variables' -e sub-kept
 check 'its background job ran, after its turn' -e sub-job
 check 'the output of the job woke it' -e sub-woken

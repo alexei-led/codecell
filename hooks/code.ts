@@ -1,6 +1,6 @@
 import type { MatchedHook, PluginOptions } from 'claude-code'
 import type { Language } from '../types'
-import { explain } from './automode'
+import { explain, isUnjudged } from './automode'
 import { startJob } from './background'
 import { cutNote, emptyTally, refusedNote, type Tally } from './bridge'
 import { runCell } from './cell'
@@ -83,13 +83,24 @@ export async function callCode($: CallHook[0], e: CallHook[1], next: CallHook[2]
 
   runs.set(run.id, run)
 
-  const ran = await next(e)
-    // So that a call that ends this way is recorded too.
-    .catch(error => ({ deny: describe(error) }))
-    .finally(() => {
-      runs.delete(run.id)
-      forgetReview(run.id)
-    })
+  // So that a call that ends this way is recorded too.
+  const call = () =>
+    next(e).catch(
+      (error): Awaited<ReturnType<typeof next>> => ({ deny: describe(error) }),
+    )
+  let ran = await call()
+
+  // Once more without a verdict, never after a refusal. Nothing has run.
+  if (
+    !run.startedAt &&
+    !next.signal.aborted &&
+    (ran.deny !== undefined || ran.isError) &&
+    isUnjudged(ran.deny ?? ran.text ?? '')
+  )
+    ran = await call()
+  runs.delete(run.id)
+  forgetReview(run.id)
+
   const endedAt = Date.now()
   const waitMs = (run.startedAt ?? endedAt) - startedAt
   const text = ran.deny ?? ran.text ?? ''
@@ -204,6 +215,7 @@ export async function runCode(
     return noStart(setup, language, describe(error))
   }
 
+  const execAt = Date.now()
   const limit = limitFor(limits, timeout)
   const tally = emptyTally()
   const literals = reviewedLiterals(run.id, code, language, kernel.names)
@@ -218,7 +230,7 @@ export async function runCode(
       language,
       startedAt,
       // The interpreter is up: its clock for the limit starts now.
-      execAt: Date.now(),
+      execAt,
       limit,
       tally,
     })
@@ -235,6 +247,7 @@ export async function runCode(
       outcome,
       errorKind: outcome === 'error' ? errorKind(done?.error) : undefined,
       printedBytes: done?.size,
+      startMs: execAt - startedAt,
       isSandboxed: kernel.sandbox !== undefined,
     })
     if (!done || done.lost) await drop($, key)

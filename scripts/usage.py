@@ -2,8 +2,8 @@
 
 Reads usage.jsonl, which holds sizes, times, names of tools and errors, and the project's
 folder name, but no code, commands or output. Tokens are not measured. Characters are the
-closest thing recorded. The Stats tab runs this with --json, and
-`/codecell stats` with --by project.
+closest thing recorded. `/codecell stats` runs this with
+--by project.
 """
 
 import argparse
@@ -41,7 +41,7 @@ def total(rows, field):
 
 
 def summary(calls):
-    """What the pane and the report draw."""
+    """What the report draws."""
     code = [call for call in calls if call["tool"] == "Code"]
     bash = [call for call in calls if call["tool"] == "Bash"]
     with_tools = [call for call in code if call.get("innerChars")]
@@ -116,6 +116,10 @@ def report(calls, days, by):
     yield f"Kept out of the conversation: {found['kept']:,} characters those calls returned to the code"
     yield "  An upper bound on the gain: the model might have asked for less."
     yield f"Spent on permission checks: {found['waitMs'] / 1000:.0f} s, dialogs included"
+    covered, checked = total(calls, "innerCovered"), total(calls, "innerChecked")
+    yield f"  In auto mode, {covered} tool calls in Code needed no check of their own, {checked} did"
+    started = [call for call in calls if call.get("startMs")]
+    yield f"Wait for an interpreter: {per_call(started, 'startMs'):.0f} ms"
     yield f"Did not end well: {dict(found['errors']) or 'none'}"
     yield f"Bash outputs over {BIG:,} characters: {found['bash']['big']}"
     advised = Counter(call["advice"] for call in calls if call.get("advice"))
@@ -125,7 +129,8 @@ def report(calls, days, by):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--days", type=float, default=7)
-    parser.add_argument("--by", choices=["model", "language", "session", "project", "version"], help="split the table")
+    fields = ["model", "language", "mode", "session", "project", "version"]
+    parser.add_argument("--by", choices=fields, help="split the table")
     parser.add_argument("--data", default=Path.home() / ".claude/plugins/data", help="the folder of plugin data")
     parser.add_argument("--file", type=Path, action="append", help="default: every codecell data folder")
     parser.add_argument("--json", action="store_true", help="the summary as one line of JSON")

@@ -1,7 +1,7 @@
 {
   "name": "codecell",
   "displayName": "codecell",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Adds a Code tool: Python and TypeScript with persistent state that can call Claude Code's other tools",
   "author": {
     "name": "Alexei Ledenev",
@@ -36,7 +36,7 @@
     "maxTimeout": {
       "type": "number",
       "title": "Longest time limit (seconds)",
-      "description": "The most the model can ask for, up to 1140. Longer work runs in the background",
+      "description": "The most the model can ask for, up to 1800. Longer work runs in the background",
       "default": 600
     },
     "backgroundTimeout": {
