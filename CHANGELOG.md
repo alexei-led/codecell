@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.0 (2027-01-02)
 
 - `edit(path, [(old, new), ...])` changes a file through Claude Code's Edit. It makes all the changes, or none when an old text is not there exactly once, and then shows the closest lines. So does a failed `tool("Edit")`.
 - `bash(command).json()` parses the one JSON value of an output, also with stderr lines around it.
@@ -14,6 +14,11 @@
 - The code no longer reads `Shell cwd was reset to ...` after a command with `cd`.
 - A result as the last expression prints as its text. Python quoted it, and TypeScript printed an object.
 - Code that replaces `sys.stdout` no longer hides the output of the next calls.
+- **New cards.** A folded card is about seven lines: a symbol for the state (`✓` `⚠` `✗` `■`), up to three lines of output, the changed files and one line for the rest. A failed card shows the error and the line of code first. A running one shows the tool call under way and the time against the limit.
+- **The pane is one view:** what runs and the last 20 calls. The Stats, Settings and Runtimes tabs are gone. `/codecell stats`, `set`, `runtimes` and `doctor` print the same, and `/config` changes options.
+- The row by the prompt and the card say when code waits for your answer to a permission dialog.
+- An error of the code shows in the row by the prompt until the next call.
+- A refused or cut command is named with its arguments, not only its first word.
 - Usage records also have the permission mode, the time until an interpreter was ready, and how many inner calls needed their own review. `scripts/usage.py --by mode` splits by it.
 
 ## 0.7.0 (2027-01-01)

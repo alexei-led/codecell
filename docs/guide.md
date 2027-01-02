@@ -11,10 +11,12 @@
 - A call returns the text that the model would read. `.data` holds the structured result.
 - Python also takes a call as TypeScript writes it, `await tool("Read", {"file_path": p})`, and finds the data without `.data`: `r.stdout`, `r["file"]`. Top-level `await` works for other code too. Each call to `Code` has an event loop of its own, so a task does not go on in the next one.
 - A refused or failed call raises `ToolError`. [`bash(command, check=False)`](#failed-commands) returns a failed command instead.
-- Python has `json`, `re`, `os`, `glob` and `Path` imported.
+- `edit(path, old, new)`, or `edit(path, [(old, new), ...])` for several changes, goes through Claude Code's Edit. In TypeScript: `await edit(path, [[old, new]])`. It makes all the changes or none: each old text must be in the file exactly once, else the error shows the closest lines. `replace_all=True` (TypeScript: `{ replaceAll: true }`) changes each place.
+- `bash(command).json()` is the JSON value in the output, also with lines of stderr around it.
+- Python has `json`, `re`, `os`, `glob` and `Path`, and loads `sys`, `time`, `datetime`, `math`, `shutil`, `tempfile`, `itertools`, `statistics`, `collections`, `Counter`, `defaultdict` and `ThreadPoolExecutor` when the code names them.
 - Code cannot start another `Code` call.
-- The last expression is printed. In Python it is the `repr`, so use `print()` for text.
-- Printed output over 30,000 bytes is cut in the middle. The result names the lines that were cut and a file that holds all of it, up to 10 MB. The file goes with the interpreter, so a background job has none.
+- The last expression is printed. In Python it is the `repr`, so use `print()` for text. The result of a call prints as its text.
+- Printed output over 20,000 bytes is cut in the middle. The result names the lines that were cut and a file that holds all of it, up to 10 MB. The file goes with the interpreter. That of a background job stays for 3 days.
 - `bash()` gives the code the whole output, also when it is long. Claude Code cuts it only for the model.
 - Two outputs reach the code cut, and the result says so. Of a command that fails, Claude Code gives about 10,000 characters, without the middle: end the command with `; true` to get all of it. Of a long output that it could not save to disk, it gives the start.
 - The `Read` text has line numbers. `.data["file"]["content"]` has the file as it is.

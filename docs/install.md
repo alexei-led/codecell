@@ -53,7 +53,7 @@ The path must be absolute or start with `~`. Separate several folders with `:`. 
 
 ## Configure
 
-Open `/config`, the Settings tab of the `/codecell` pane, or type `/codecell set <option> <value>`. All three change the same values, the options below. They are kept in your user settings, under `pluginConfigs`: the mod has no file of its own. A change reloads the mod, and variables are lost.
+Open `/config`, or type `/codecell set <option> <value>`. Both change the same values, the options below. They are kept in your user settings, under `pluginConfigs`: the mod has no file of its own. A change reloads the mod, and variables are lost.
 
 | Option              | Default                          | Meaning                                                                                                                                   |
 | ------------------- | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |

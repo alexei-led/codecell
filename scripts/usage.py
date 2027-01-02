@@ -2,8 +2,8 @@
 
 Reads usage.jsonl, which holds sizes, times, names of tools and errors, and the project's
 folder name, but no code, commands or output. Tokens are not measured. Characters are the
-closest thing recorded. The Stats tab runs this with --json, and
-`/codecell stats` with --by project.
+closest thing recorded. `/codecell stats` runs this with
+--by project.
 """
 
 import argparse
@@ -41,7 +41,7 @@ def total(rows, field):
 
 
 def summary(calls):
-    """What the pane and the report draw."""
+    """What the report draws."""
     code = [call for call in calls if call["tool"] == "Code"]
     bash = [call for call in calls if call["tool"] == "Bash"]
     with_tools = [call for call in code if call.get("innerChars")]
