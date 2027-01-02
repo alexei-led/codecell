@@ -2,7 +2,7 @@ import type { EngineInterface, PluginOptions, PromptOrigin } from 'claude-code'
 import { reset, save } from './actions'
 import { stopJob } from './jobs'
 import { describe } from './kernel'
-import { readView } from './live'
+import { readView, waitsOf } from './live'
 import {
   CHOICE_ABOUT,
   isChoice,
@@ -18,8 +18,7 @@ import {
 } from './options'
 import { openPane } from './pane'
 import { stopMain } from './pool'
-import { runUsage } from './stats'
-import { clock, ENDINGS, short, time } from './text'
+import { clock, ENDINGS, linesOf, markOf, short, time, took } from './text'
 import { check, getManifest, rowsOf } from './versions'
 
 export const NAME = 'codecell'
@@ -97,6 +96,30 @@ export function suggestions({ text, start, token }: Token, jobs: string[]) {
   }))
 }
 
+/** Runs the report over the records of every codecell data folder. */
+async function runUsage($: EngineInterface, args: string[]) {
+  const { CLAUDE_PLUGIN_ROOT, CLAUDE_PLUGIN_DATA = '' } = await $.process.hookEnv()
+  const data = CLAUDE_PLUGIN_DATA.replace(/\/[^/]+\/?$/, '')
+  const root = await $.session.root()
+  const ran = await $.process.run(
+    [
+      // Not `sh`: a PATH that points into the project must not choose it.
+      '/bin/sh',
+      `${CLAUDE_PLUGIN_ROOT}/kernel/stats.sh`,
+      root,
+      `${CLAUDE_PLUGIN_ROOT}/scripts/usage.py`,
+      '--data',
+      data,
+      ...args,
+    ],
+    { timeoutMs: 20_000 },
+  )
+
+  if (ran.exitCode !== 0)
+    throw new Error(linesOf(ran.stderr).at(-1) || 'the report failed')
+  return ran.stdout
+}
+
 type Asked = { args: string; origin: PromptOrigin }
 
 const MARKS = { ok: '✓', bad: '✗', unknown: '○' }
@@ -124,7 +147,9 @@ async function runtimesText($: EngineInterface, manifest: Manifest, isDoctor: bo
 }
 
 async function statusText($: EngineInterface, manifest: Manifest) {
-  const { now, cell, jobs, idle, isSandboxed } = await readView($)
+  const view = await readView($)
+  const { now, cell, jobs, idle, isSandboxed } = view
+  const waits = waitsOf(view)
 
   return [
     `codecell ${manifest.version} · sandbox ${isSandboxed ? 'on' : 'off'}`,
@@ -135,6 +160,7 @@ async function statusText($: EngineInterface, manifest: Manifest) {
       job =>
         `● ${job.id} ${short(job.language)} ${clock(Date.now() - job.startedAt)} · ${job.title}`,
     ),
+    ...(waits ? [`⏸ waits for you: ${waits}`] : []),
     ...(!cell && jobs.length === 0 ? ['○ Nothing runs.'] : []),
     ...(idle.length > 0 ? [`○ ${idle.map(short).join(', ')} idle, variables kept`] : []),
   ]
@@ -187,7 +213,7 @@ async function lines(
         .slice(0, Number(first) || 5)
         .map(
           call =>
-            `${call.outcome === 'ok' ? '✓' : '✗'} ${time(call.at)} ${short(call.language)}  ${call.title}  ${ENDINGS[call.outcome] ?? `${(call.runMs / 1000).toFixed(1)} s`}`,
+            `${markOf(call).symbol} ${time(call.at)} ${short(call.language)}  ${call.title}  ${ENDINGS[call.outcome] ?? took(call.runMs)}`,
         )
     }
     case 'stats': {

@@ -1,14 +1,27 @@
 import {
   atom,
+  type Elements,
   type EngineInterface,
   memberOf,
   type RenderInput,
+  type RenderSurface,
   read,
   update,
 } from 'claude-code'
-import type { Call } from '../types'
+import type { Call, Edit } from '../types'
 import { type Change, isLong, readCall, readView, textOf } from './live'
-import { clock, ENDINGS, linesOf, plural, short, titleOf } from './text'
+import {
+  clock,
+  cut,
+  ENDINGS,
+  failureOf,
+  linesOf,
+  markOf,
+  plural,
+  short,
+  titleOf,
+  took,
+} from './text'
 
 // Whether the user opened or closed a card. Null: neither.
 const opened = atom({ plugin: 'codecell', key: 'opened' } as const, null)
@@ -42,21 +55,29 @@ async function isAllShown(
   return isExpanded === true && !(canClick && (await readVerbose($)))
 }
 
-const RUNNING_LINES = 8
-const OUTPUT_LINES = 12
-// Longer lines wrap, so a folded output also has a limit in characters.
-const OUTPUT_CHARS = 1200
+// What a folded card shows.
+const RUNNING_LINES = 3
+const OUTPUT_LINES = 3
+const FILES = 8
+const TOOLS = 3
+// A drawing has a limit in characters, and one line of output can pass it alone.
+const LINE_CHARS = 500
 const amount = (chars: number) =>
   chars < 1000 ? String(chars) : `${Math.round(chars / 1000)}k`
 
 // Lines of diff in a folded card, and in an open one.
-const DIFF_LINES = 24
+const DIFF_LINES = 12
 const DIFF_LINES_OPEN = 200
 
-/** The changes that fit. A diff cut in the middle does not draw, so each is whole. */
+/**
+ * The changes a card draws: folded, all of them or none; open, as many as fit. A diff
+ * cut in the middle does not draw, so each is whole.
+ */
 export function fitting(changes: Change[], isOpen: boolean) {
   let room = isOpen ? DIFF_LINES_OPEN : DIFF_LINES
 
+  if (!isOpen)
+    return changes.reduce((sum, { lines }) => sum + lines, 0) <= room ? changes : []
   return changes.filter(({ lines }) => {
     if (lines > room) return false
     room -= lines
@@ -64,23 +85,14 @@ export function fitting(changes: Change[], isOpen: boolean) {
   })
 }
 
-const NAMED_FILES = 3
-
-/** `edited a.ts, b.ts, c.ts +2` */
-const editsOf = ({ edited = [] }: Call) => {
-  const more = edited.length - NAMED_FILES
-
-  return (
-    edited.length > 0 &&
-    `edited ${edited.slice(0, NAMED_FILES).join(', ')}${more > 0 ? ` +${more}` : ''}`
-  )
-}
-
 /** What the user should not miss: the code hides the flag that asks for it. */
 export const warningOf = ({ unsandboxed = 0 }: Call) =>
   unsandboxed > 0
     ? `⚠ ${plural(unsandboxed, 'command')} asked to run outside the sandbox`
     : undefined
+
+export const refusedOf = ({ note, refusals = 1 }: Call) =>
+  note && `⚠ refused: ${note}${refusals > 1 ? `, and ${refusals - 1} more` : ''}`
 
 /** In auto mode, whose check let the code's calls run: `2 allowed with the code` */
 const reviewOf = ({ covered = 0, checked = 0 }: Call) =>
@@ -91,55 +103,73 @@ const reviewOf = ({ covered = 0, checked = 0 }: Call) =>
     .filter(Boolean)
     .join(', ')
 
-/** `0.8 s · 2 calls · edited a.ts · 38k chars stayed in the code` */
+const failedOf = ({ calls, failed = 0 }: Call) =>
+  failed > 0 ? `${failed} of ${plural(calls, 'call')} failed` : undefined
+
+/** `27 calls: Read 11, Edit 9, Bash 5, +2`, or how many of them failed. */
+function callsOf(call: Call) {
+  const tools = Object.entries(call.tools ?? {}).sort(([, a], [, b]) => b - a)
+  const named = tools.slice(0, TOOLS).map(([tool, count]) => `${tool} ${count}`)
+  const more = tools.length - named.length
+
+  if (failedOf(call)) return failedOf(call)
+  if (call.calls === 0) return undefined
+  return `${plural(call.calls, 'call')}: ${named.join(', ')}${more > 0 ? `, +${more}` : ''}`
+}
+
+/** `job1 · 0.8s · 2 calls · 38k chars stayed in the code` */
 export const factsOf = (call: Call) =>
   [
     call.jobId,
     ENDINGS[call.outcome],
-    call.runMs > 0 && `${(call.runMs / 1000).toFixed(1)} s`,
-    call.calls > 0 && plural(call.calls, 'call'),
+    call.runMs > 0 && took(call.runMs),
+    failedOf(call) ?? (call.calls > 0 && plural(call.calls, 'call')),
     reviewOf(call),
-    editsOf(call),
     call.keptChars >= 1000 && `${amount(call.keptChars)} chars stayed in the code`,
-    call.note && `refused: ${call.note}`,
   ]
     .filter(Boolean)
     .join(' · ')
 
-type Shown = { from: number; count: number }
-
-/**
- * The lines of code a card shows: the start while it runs, the failing line after a
- * failure in Python, else none. A TypeScript error quotes its line in the output.
- * Code of a few lines always shows.
- */
-export function foldOf(
-  lines: number,
-  { isRunning, output }: { isRunning: boolean; output: string },
-): Shown {
-  const failed = Number(/"<cell \d+>", line (\d+)/.exec(output)?.[1] ?? 0)
-  const count = isRunning ? RUNNING_LINES : failed > 0 ? 3 : 0
-
-  if (lines <= Math.max(3, count + 1)) return { from: 0, count: lines }
-  return { from: isRunning ? 0 : Math.max(0, failed - 2), count }
+/** `M hooks/limits.ts +4 -4`, and `A` for a new file. */
+export function editLine(
+  { Text }: Elements[RenderSurface],
+  { file, added, removed, isNew }: Edit,
+) {
+  return (
+    <Text wrap="truncate-middle">
+      <Text bold>{isNew ? 'A' : 'M'}</Text> {file}
+      {!isNew && <Text color="success"> +{added}</Text>}
+      {!isNew && <Text color="error"> -{removed}</Text>}
+    </Text>
+  )
 }
 
-/** One call in a box: title, code, then output and facts when it ends. */
+/** One call in a box: what it does, then what came of it. A click opens the rest. */
 export async function drawCall($: EngineInterface, e: RenderInput<'ToolUse'>) {
-  const { Box, Button, Code, Text } = $.ui.resolve(e)
-  const { isErrored, isExpanded, output, tool_use_id: id } = e.props
+  const kit = $.ui.resolve(e)
+  const { Box, Button, Code, Text } = kit
+  const { isErrored, isExpanded, isInterrupted, output, tool_use_id: id } = e.props
   const input = e.props.input as Record<string, unknown>
   // The model can send another type, which the call's hook refuses.
   const code = typeof input.code === 'string' ? input.code : ''
   const title = typeof input.title === 'string' ? input.title : undefined
+  const language = input.language === 'ts' ? 'ts' : 'python'
   // `isRunning` is false while this mod's tool.call hook holds the call.
   const isRunning = output === undefined && !isErrored
   const live = isRunning ? await readView($) : undefined
-  const cell = live && isLong(live) && live.cell?.id === id ? live.cell : undefined
+  const cell =
+    live?.cell?.id === id && (isLong(live) || live.waits) ? live.cell : undefined
+  const waits = cell?.callSince === undefined ? undefined : live?.waits
   const call = isRunning ? null : await readCall($, id)
-  const isStopped = call?.outcome === 'interrupted'
-  const isFailed = !isStopped && (isErrored || (call !== null && call.outcome !== 'ok'))
-  const color = isRunning || isStopped ? undefined : isFailed ? 'error' : 'success'
+  const ended =
+    call?.outcome ?? (isInterrupted ? 'interrupted' : isErrored ? 'error' : 'ok')
+  const outcome = ended === 'ok' && isErrored ? 'error' : ended
+  const mark = !isRunning
+    ? markOf({ outcome, note: call?.note })
+    : waits
+      ? ({ symbol: '⏸', color: 'warning' } as const)
+      : ({ symbol: '●', color: 'suggestion' } as const)
+  const isFailed = mark.symbol === '✗'
 
   const source = linesOf(code)
   const printed = typeof output === 'string' ? linesOf(output) : []
@@ -147,55 +177,83 @@ export async function drawCall($: EngineInterface, e: RenderInput<'ToolUse'>) {
   const canClick = e.surface !== 'terminal' || e.viewport?.isFullscreen === true
   const ownOpened = memberOf(opened, { requestId: id })
   const isOpen = (await read($, ownOpened)) ?? (await isAllShown($, isExpanded, canClick))
-  const fold = foldOf(source.length, {
-    isRunning,
-    output: isFailed ? printed.join('\n') : '',
-  })
-  const { from, count } = isOpen ? { from: 0, count: source.length } : fold
-  const hidden = source.length - count
-  // The end of an error says what failed.
-  const lines = isOpen
-    ? printed
-    : isFailed
-      ? printed.slice(-OUTPUT_LINES)
-      : printed.slice(0, OUTPUT_LINES)
-  const cut = printed.length - lines.length
-  const text = lines.join('\n')
-  const shown = isOpen || isFailed ? text : text.slice(0, OUTPUT_CHARS)
-  const more =
-    cut > 0 ? plural(cut, 'more line') : shown.length < text.length ? 'more' : undefined
+  // A fold that hides one line costs the row it saves.
+  const startOfCode = source.length <= RUNNING_LINES + 1 ? source.length : RUNNING_LINES
+  const count = isOpen ? source.length : isRunning ? startOfCode : 0
 
+  const failure =
+    isFailed && !isOpen ? failureOf(printed.join('\n'), language, code) : undefined
+  // The error where one reads as such, else the end of a failure and the start of the rest.
+  const preview = isOpen
+    ? []
+    : failure?.error
+      ? []
+      : failure
+        ? failure.lines.slice(-OUTPUT_LINES)
+        : printed.slice(0, OUTPUT_LINES)
+  const hidden = printed.length - preview.length
+
+  const edited = call?.edited ?? []
+  const files = isOpen ? edited : edited.slice(0, FILES)
   const changes = isRunning ? [] : (textOf(id)?.changes ?? [])
   const drawn = fitting(changes, isOpen)
   const undrawn = changes.length - drawn.length
 
-  const toggle = (key: string, label: string) =>
-    canClick ? (
-      <Button
-        key={key}
-        plain
-        dimColor
-        label={label}
-        onPress={() => update($, ownOpened, () => !isOpen)}
-      />
-    ) : (
-      <Text dimColor>{label} (ctrl+o)</Text>
-    )
-  const kind = [
-    short(input.language === 'ts' ? 'ts' : 'python'),
-    input.background && 'background',
-    plural(source.length, 'line'),
-  ]
-  const facts = cell
-    ? [
-        `running ${clock((live?.now ?? 0) - cell.startedAt)}`,
-        cell.calls > 0 && plural(cell.calls, 'call'),
-        cell.last,
+  const now = live?.now ?? 0
+  const side = cell
+    ? `${short(language)} ${clock(cell.codeMs ?? 0)} / ${cell.limit}s`
+    : [
+        short(language),
+        call?.jobId ?? (input.background === true && 'background'),
+        outcome !== 'error' && ENDINGS[outcome],
+        call && call.runMs > 0 && took(call.runMs),
       ]
         .filter(Boolean)
+        .join(' ')
+  const doing =
+    cell &&
+    [
+      waits
+        ? undefined
+        : cell.callSince !== undefined
+          ? `now  ${cell.last} · ${clock(now - cell.callSince)}`
+          : cell.last && `last  ${cell.last}`,
+      cell.calls > 0 &&
+        `${plural(cell.calls, 'call')}${cell.failed ? `, ${cell.failed} failed` : ''}`,
+    ]
+      .filter(Boolean)
+      .join(' · ')
+
+  // The one line that says what a folded card holds back.
+  const folded = isRunning
+    ? source.length > count && `${plural(source.length - count, 'more line')}`
+    : (failure?.error
+        ? [
+            printed.length > 0 &&
+              `${failure.isTrace ? 'traceback' : 'output'}, ${plural(printed.length, 'line')}`,
+            source.length > 0 && `code, ${plural(source.length, 'line')}`,
+            edited.length > files.length &&
+              plural(edited.length - files.length, 'more file'),
+          ]
+        : [
+            hidden > 0
+              ? plural(hidden, 'more line')
+              : preview.some(line => line.length > LINE_CHARS) && 'more',
+            source.length > 0 && `${plural(source.length, 'line')} of code`,
+            edited.length > files.length &&
+              plural(edited.length - files.length, 'more file'),
+            call && callsOf(call),
+          ]
+      )
+        .filter(Boolean)
         .join(' · ')
-    : call && factsOf(call)
+  const label = isOpen
+    ? canClick && (isRunning ? source.length > startOfCode : true) && '▾ show less'
+    : folded && cut(`▸ ${folded}`, (e.viewport?.columns ?? 80) - (canClick ? 6 : 15))
+
+  const refused = call && refusedOf(call)
   const warning = call && warningOf(call)
+  const facts = isOpen && call && factsOf(call)
 
   return (
     <Box
@@ -206,46 +264,77 @@ export async function drawCall($: EngineInterface, e: RenderInput<'ToolUse'>) {
     >
       <Box justifyContent="space-between" gap={2}>
         <Text wrap="truncate">
-          <Text color={color}>⏺</Text> <Text bold>Code</Text> {titleOf(title, code)}
+          <Text color={mark.color}>{mark.symbol}</Text> <Text bold>Code</Text>{' '}
+          {titleOf(title, code)}
         </Text>
         <Box flexShrink={0}>
-          <Text dimColor>{kind.filter(Boolean).join(' · ')}</Text>
+          <Text dimColor>{side}</Text>
         </Box>
       </Box>
       {count > 0 && (
         <Code
-          source={source.slice(from, from + count).join('\n')}
-          language={input.language === 'ts' ? 'typescript' : 'python'}
-          startLine={from + 1}
+          source={source.slice(0, count).join('\n')}
+          language={language === 'ts' ? 'typescript' : 'python'}
+          startLine={1}
           wrap={isOpen ? 'wrap' : 'truncate-end'}
         />
       )}
-      {hidden > 0 &&
-        toggle(
-          'code',
-          count > 0
-            ? `▸ ${plural(hidden, 'more line')}`
-            : `▸ show code, ${plural(hidden, 'line')}`,
-        )}
-      {isOpen && canClick && fold.count < source.length && toggle('code', '▾ show less')}
-      {count > 0 && printed.length > 0 && <Text> </Text>}
-      {isFailed && cut > 0 && toggle('output', `▸ ${plural(cut, 'line')} above`)}
-      {printed.length > 0 && <Text>{shown}</Text>}
-      {!isFailed && more && toggle('output', `▸ ${more}`)}
-      {drawn.map(({ file, diff }, n) => (
+      {isOpen && printed.length > 0 && <Text> </Text>}
+      {isOpen && printed.length > 0 && <Text>{printed.join('\n')}</Text>}
+      {failure?.error && <Text color="error">{cut(failure.error, LINE_CHARS)}</Text>}
+      {failure?.tail && <Text wrap="truncate-end">{cut(failure.tail, LINE_CHARS)}</Text>}
+      {failure?.error && failure.source && (
+        <Text wrap="truncate-end">
+          <Text dimColor>{failure.line ? `at line ${failure.line}` : 'at'}</Text>
+          {'  '}
+          {cut(failure.source, LINE_CHARS)}
+        </Text>
+      )}
+      {/* A job's card has only that it started: its error is from its end. */}
+      {failure && !failure.error && call?.jobId && call.error && (
+        <Text color="error">{call.error}</Text>
+      )}
+      {preview.map(line => (
+        <Text wrap="truncate-end">{line.slice(0, LINE_CHARS)}</Text>
+      ))}
+      {files.map(edit => (
         <Box flexDirection="column">
-          {file !== drawn[n - 1]?.file && <Text dimColor>{file}</Text>}
-          <Code source={diff} format="diff" path={file} wrap="truncate-end" />
+          {editLine(kit, edit)}
+          {drawn
+            .filter(({ file }) => file === edit.file)
+            .map(({ file, diff }) => (
+              <Code source={diff} format="diff" path={file} wrap="truncate-end" />
+            ))}
         </Box>
       ))}
-      {undrawn > 0 &&
-        (isOpen ? (
-          <Text dimColor>{plural(undrawn, 'more change')}: see git diff</Text>
-        ) : (
-          toggle('changes', `▸ ${plural(undrawn, 'more change')}`)
-        ))}
-      {warning && <Text color="warning">{warning}</Text>}
+      {isOpen && undrawn > 0 && (
+        <Text dimColor>{plural(undrawn, 'more change')}: see git diff</Text>
+      )}
       {facts && <Text dimColor>{facts}</Text>}
+      {waits && (
+        <Text color="warning" wrap="truncate-end">
+          waits for you: {waits}
+        </Text>
+      )}
+      {doing && (
+        <Text dimColor wrap="truncate-end">
+          {doing}
+        </Text>
+      )}
+      {refused && <Text color="warning">{refused}</Text>}
+      {warning && <Text color="warning">{warning}</Text>}
+      {label &&
+        (canClick ? (
+          <Button
+            key="more"
+            plain
+            dimColor
+            label={label}
+            onPress={() => update($, ownOpened, () => !isOpen)}
+          />
+        ) : (
+          <Text dimColor>{label} (ctrl+o)</Text>
+        ))}
     </Box>
   )
 }

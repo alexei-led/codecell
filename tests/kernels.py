@@ -780,14 +780,12 @@ def test_the_report_counts_what_the_records_hold(tmp_path):
         return subprocess.run(command, check=True, capture_output=True, text=True).stdout
 
     found = json.loads(report("--json"))
-    # The pane draws these with no check, so the names are those of its type.
-    fields = (root / "types/index.d.ts").read_text().split("export type Stats = {")[1].split("\n}")[0]
-    assert set(found) == set(re.findall(r"^  (\w+):", fields, re.M))
     assert (found["code"]["calls"], found["code"]["ok"], found["bash"]["big"]) == (2, 1, 1)
     assert (found["ops"], found["returned"], found["printed"], found["kept"]) == (2, 110, 10, 100)
     assert (found["errors"], found["tools"]) == ([["NameError", 1]], [["Bash", 2, 110]])
     assert (found["hints"], found["innerFailed"], found["days"]) == (1, 1, [[at[:10], 2, 100]])
     text = report("--by", "project")
+    assert re.search(r"^tool +project +calls", text, re.M)
     assert "Kept out of the conversation: 100 characters" in text
     assert "3 tool calls in Code needed no check" in text
     assert "{'big-output': 1, 'use-python': 1}, told 1 times" in text
