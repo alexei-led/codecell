@@ -429,7 +429,14 @@ SCENARIOS = {
             ),
             Cell("sys.stdout = io.TextIOWrapper(sys.stdout.detach(), encoding='utf-8')\nprint('f')", "f\n"),
             Cell("sys.stdout = open(1, 'w')\nprint('g')", "g\n"),
-            Cell("print('h'); os.system('echo i')", has=("h\n", "i\n")),
+            Cell("sys.stdout = sys.stderr = open(1, 'w')\nprint('h')", "h\n"),
+            Cell("sys.stderr = io.TextIOWrapper(sys.stdout.buffer)\nprint('i')", "i\n"),
+            Cell("with open(1, 'w') as f: f.write('j\\n')", "j\n"),
+            Cell("f = open(os.devnull); print(f.fileno() > 2); os.system('echo k')", has=("True\n", "k\n")),
+            Cell("sys.stdout.close(); sys.exit(3)", ok=False, has=("SystemExit: 3",)),
+            Cell("sys.stdout.close(); raise KeyboardInterrupt", ok=False, has=("KeyboardInterrupt",)),
+            Cell("raise ValueError('\\ud83d')", ok=False, has=("ValueError: ?",)),
+            Cell("os.getpid() > 0", "True\n"),
         ]
     },
     "a forked child does not end the cell": {
@@ -682,6 +689,11 @@ JSON_IN_TEXT = [
     ('[\n{"a":1},\n{"b":2}\n', "no JSON value"),
     ('[\n{"a":1},\n{"b":2}\n][]', "no JSON value"),
     ('[\n{"a":1}\n{"b":2}\n]', "no JSON value"),
+    ('[{"a":"x\ty"},\n{"b":2},\n{"c":3}\n]', "no JSON value"),
+    ('[{"a":1} {"b":2},\n{"c":3}\n]', "no JSON value"),
+    ('[{"a":"cut\n{"b":2}\n]', "no JSON value"),
+    ('{"a":1},\n{"b":2}\n', "no JSON value"),
+    ('Result:\n{"a": 1}\nwarn', {"a": 1}),
 ]
 
 
@@ -722,6 +734,22 @@ def test_edit_makes_all_changes_or_says_which_one_cannot_be(shared, tmp_path, la
     shared(language).check(Cell(code if language == "py" else f"await {code}", ok=ok, has=says, reply=files))
     assert path.read_text() == (after or before)
     assert files.calls[:1] != ["Edit"]  # a deny rule for the file holds
+
+
+@pytest.mark.parametrize("language", ["py", "ts"])
+def test_edit_takes_the_result_of_a_call_as_a_text(shared, tmp_path, language):
+    path = tmp_path / "a.txt"
+    path.write_text("one\ntwo\n")
+    files = Files()
+
+    def reply(call):
+        return {"text": call["input"]["command"]} if call["tool"] == "Bash" else files(call)
+
+    wait, name = ("", "str") if language == "py" else ("await ", "String")
+    code = f"p = {json.dumps(str(path))}\n{wait}edit(p, {wait}bash('one'), {wait}bash('1'))\n"
+    code += f"{name}({wait}edit(p, [['two', {wait}bash('2')]]))"
+    shared(language).check(Cell(code, reply=reply))
+    assert path.read_text() == "1\n2\n"
 
 
 @pytest.mark.parametrize("language", ["py", "ts"])

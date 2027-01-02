@@ -90,7 +90,16 @@ class Text extends String {
         const value = JSON.parse(json)
 
         end = index + json.length
-        if (/^[^\S\n]*(\n|$)/.test(text.slice(end))) found.push(value)
+        // The rest of the line is empty. Then the bracket that closes something around it.
+        const after = /^[^\S\n]*(?:\n\s*([\]}])?|$)/.exec(text.slice(end))
+
+        if (!after) continue
+        if (after[1] || /[,[]\s*$/.test(text.slice(Math.max(0, index - 200), index))) {
+          // A part of a list that is cut or broken.
+          found = []
+          break
+        }
+        found.push(value)
       } catch {
         // A line such as "[warn] old".
         if (!json.includes('\n')) continue
@@ -340,10 +349,12 @@ function printFailures(results: Result[], refused: Set<Result>) {
   console.log(`batch: ${bad.length} of ${results.length} failed: ${why}${more}`)
 }
 
+/** A result of bash() or tool() is a String object. */
+const isText = (value: unknown): value is string =>
+  typeof value === 'string' || value instanceof String
+
 const isPair = (change: unknown): change is [string, string] =>
-  Array.isArray(change) &&
-  change.length === 2 &&
-  change.every(part => typeof part === 'string')
+  Array.isArray(change) && change.length === 2 && change.every(isText)
 
 /**
  * Changes a file with Claude Code's Edit tool: `edit(path, old, new)`, or several changes
@@ -355,7 +366,7 @@ async function edit(
     | [old: string, now: string, options?: { replaceAll?: boolean }]
     | [changes: [string, string][], options?: { replaceAll?: boolean }]
 ) {
-  const isOne = typeof old === 'string'
+  const isOne = isText(old)
   const given: unknown[] = isOne ? [[old, now]] : [...old]
   const changes = given.map(change => {
     // A string would be taken for a list of its characters.
@@ -363,7 +374,7 @@ async function edit(
       fail(
         `edit: ${path}: nothing was changed. The changes are [[old, new], ...], not ${String(JSON.stringify(change)).slice(0, 80)}`,
       )
-    return change.map(part => part.replaceAll('\r\n', '\n')) as [string, string]
+    return change.map(part => String(part).replaceAll('\r\n', '\n')) as [string, string]
   })
   const options = (isOne ? last : now) as { replaceAll?: boolean } | undefined
   const isAll = options?.replaceAll === true

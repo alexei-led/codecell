@@ -25,6 +25,7 @@ import gc
 import glob
 import importlib
 import inspect
+import io
 import itertools
 import json
 import linecache
@@ -76,6 +77,9 @@ def _redirect_standard_streams():
     os.dup2(os.open(os.devnull, os.O_RDONLY), 0)
     os.dup2(fd, 1)
     os.dup2(fd, 2)
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(errors="replace")  # an error can hold half an emoji
 
 
 _streams = {"stdout": sys.stdout, "stderr": sys.stderr}
@@ -83,17 +87,20 @@ _streams = {"stdout": sys.stdout, "stderr": sys.stderr}
 
 def _mend_streams():
     """Flush them, and put them back where a cell closed or replaced them."""
-    for name, fd in (("stdout", 1), ("stderr", 2)):
+    for name, stream in _streams.items():
+        if getattr(sys, name, None) is not stream:
+            with contextlib.suppress(Exception):
+                stream.flush()
+            with contextlib.suppress(Exception):  # the cell's own can be anything
+                getattr(sys, name).flush()
+            # When the cell's own goes, it closes the buffer or the descriptor that it shares.
+            setattr(sys, name, None)
+    for fd, name in enumerate(_streams, 1):
+        os.dup2(_capture.fileno(), fd)
         with contextlib.suppress(Exception):
             _streams[name].flush()  # raises when it is closed or detached
             if getattr(sys, name) is _streams[name]:
                 continue
-        with contextlib.suppress(Exception):  # the cell's own can be anything
-            getattr(sys, name).flush()
-        # A new one: the cell's own can share the buffer of the old one, and closes it when
-        # it goes. It can close the descriptor too.
-        setattr(sys, name, None)
-        os.dup2(_capture.fileno(), fd)
         _streams[name] = open(fd, "w", encoding="utf-8", errors="replace", buffering=1, closefd=False)  # noqa: SIM115
         setattr(sys, name, _streams[name])
 
@@ -140,6 +147,10 @@ class ToolError(Exception):
     """A Claude Code tool call was refused or failed."""
 
 
+# The rest of the line is empty. Then the bracket that closes something around the value.
+_AFTER_JSON = re.compile(r"[^\S\n]*(?:\n\s*([\]}])?|\Z)")
+
+
 class ToolResult(str):
     """What the model would read, as a str; `.data` is the tool's structured result.
     A result of bash() also has `.ok` and `.code`: they say how the command ended.
@@ -177,8 +188,13 @@ class ToolResult(str):
                     found = []
                     break
                 continue  # a line such as "[warn] old"
-            if not self[end:].split("\n", 1)[0].strip():
-                found.append(value)
+            after = _AFTER_JSON.match(self, end)
+            if not after:
+                continue
+            if after[1] or self[max(0, start.start() - 200) : start.start()].rstrip().endswith((",", "[")):
+                found = []  # a part of a list that is cut or broken
+                break
+            found.append(value)
         if len(found) == 1:
             return found[0]
         what = f"{len(found)} JSON values: parse each line" if found else "no JSON value"
@@ -330,7 +346,8 @@ def edit(path, old, new=None, *, replace_all=False):
     changes = [(old, new)] if isinstance(old, str) else list(old)
     for change in changes:
         # A string would be taken for a pair of its characters.
-        if not isinstance(change, (list, tuple)) or [type(part) for part in change] != [str, str]:
+        is_pair = isinstance(change, (list, tuple)) and len(change) == 2
+        if not is_pair or not all(isinstance(part, str) for part in change):
             raise ToolError(f"edit: {path}: nothing was changed. The changes are [(old, new), ...], not {change!r:.80}")
     changes = [tuple(part.replace("\r\n", "\n") for part in change) for change in changes]
     path = str(path)
@@ -478,10 +495,12 @@ def _run(cell):
         if exit_.code in (None, 0):
             return True
         cell.error = "SystemExit"
+        _mend_streams()
         print(f"SystemExit: {exit_.code}")
     except KeyboardInterrupt:
         if not cell.stopped_by:  # the code raised it
             cell.error = "KeyboardInterrupt"
+            _mend_streams()
             print("KeyboardInterrupt")
     except BaseException as error:
         cell.error = type(error).__name__
