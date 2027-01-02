@@ -1,33 +1,50 @@
 import type { EngineInterface, RenderInput } from 'claude-code'
-import { activityOf, clearProblem, publish, readView, setCollapsed } from './live'
+import {
+  activityOf,
+  clearProblem,
+  publish,
+  readView,
+  setCollapsed,
+  waitsOf,
+} from './live'
 import { openPane } from './pane'
 
-/** The row by the prompt: a problem, a long call or a job. Else nothing. */
+/** The row by the prompt: a dialog, a problem, a long call or a job. Else nothing. */
 export async function drawBand($: EngineInterface, e: RenderInput<'AbovePrompt'>) {
   const { Box, Button, Text } = $.ui.resolve(e)
   const shown = await readView($)
-  const { problem, ended, cell } = shown
-  const activity = activityOf(shown)
+  const { ended } = shown
+  const waits = waitsOf(shown)
+  // A dialog that is open comes before what went wrong earlier.
+  const problem = waits ? undefined : shown.problem
+  const activity = activityOf(shown, e.props.bodyColumns - 8)
 
   setCollapsed(e.props.isCollapsed)
   if (e.props.hasSurvey || !(problem || activity || ended)) return undefined
 
-  const open = () => openPane($, 'home')
-
   return (
     <Box gap={2}>
-      <Button key="line" plain label="Code: what runs" onPress={open}>
+      <Button
+        key="line"
+        plain
+        label="Code: what runs"
+        onPress={() => openPane($, problem?.callId)}
+      >
         {problem ? (
-          <Text color="error">✗ {problem.text}</Text>
+          <Text color={problem.isWarning ? 'warning' : 'error'} wrap="truncate-end">
+            {problem.isWarning ? '⚠' : '✗'} {problem.text}
+          </Text>
         ) : activity ? (
-          <Text>
-            <Text color={cell ? 'warning' : 'suggestion'}>●</Text> {activity}
+          <Text wrap="truncate-end">
+            <Text color={waits ? 'warning' : 'suggestion'}>{waits ? '⏸' : '●'}</Text>{' '}
+            {activity}
           </Text>
         ) : (
-          <Text dimColor>○ {ended}</Text>
+          <Text dimColor wrap="truncate-end">
+            ○ {ended}
+          </Text>
         )}
       </Button>
-      <Button key="open" label="Code" onPress={open} />
       {problem && (
         <Button
           key="dismiss"

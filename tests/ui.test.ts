@@ -1,7 +1,8 @@
 import { expect, mock, test } from 'claude-code/testing'
-import { fitting, foldOf } from '../hooks/card'
+import { brief } from '../hooks/bridge'
+import { fitting } from '../hooks/card'
 import { activityOf } from '../hooks/live'
-import { titleOf } from '../hooks/text'
+import { failureOf, titleOf } from '../hooks/text'
 import { TOOL } from '../hooks/tool'
 import type { View } from '../types'
 import { fakeKernel, runCell, sleep, until } from './fake-kernel'
@@ -37,7 +38,25 @@ const BAND = {
   },
 } as const
 
-test('the row by the prompt shows long calls and jobs, and nothing else', () => {
+const card = (props: Record<string, unknown>, surface = 'terminal') =>
+  ({
+    plugin: 'codecell',
+    component: 'ToolUse',
+    requestId: 't1',
+    surface,
+    props: {
+      tool: TOOL,
+      tool_use_id: 't1',
+      input: { code: 'x' },
+      output: 'done',
+      isRunning: false,
+      isErrored: false,
+      isInterrupted: false,
+      ...props,
+    },
+  }) as never
+
+test('the row by the prompt shows long calls, jobs and dialogs, and nothing else', () => {
   const quiet: View = {
     now: 4_000_000,
     isSandboxed: false,
@@ -45,13 +64,16 @@ test('the row by the prompt shows long calls and jobs, and nothing else', () => 
     idle: ['python'],
     recent: [],
   }
-  const cell = (age: number, calls = 0) => ({
+  const cell = (age: number, more: Partial<NonNullable<View['cell']>> = {}) => ({
     cell: {
       id: 't1',
       title: 'x',
       language: 'ts' as const,
-      calls,
+      calls: 7,
       startedAt: quiet.now - age,
+      codeMs: age,
+      limit: 120,
+      ...more,
     },
   })
   const job = { id: 'job1', language: 'python' as const, title: 'x' }
@@ -59,30 +81,54 @@ test('the row by the prompt shows long calls and jobs, and nothing else', () => 
     { ...job, startedAt: quiet.now - 3_665_000 },
     { ...job, startedAt: quiet.now },
   ]
+  const waits = 'Bash git push'
   const cases: [Partial<View>, string | undefined][] = [
     [{}, undefined],
     [cell(2_000), undefined],
-    [cell(42_000, 7), 'ts 00:42 · 7 calls'],
-    [{ ...cell(42_000), jobs }, 'ts 00:42  2 jobs 1:01:05'],
+    [cell(42_000, { last: 'Bash make test' }), 'ts 00:42/120s  x · Bash make test'],
+    [{ ...cell(42_000), jobs }, 'ts 00:42/120s  x   +2 jobs 1:01:05'],
+    [{ ...cell(2_000, { callSince: 1 }), waits }, `ts 00:02  waits for you: ${waits}`],
+    // A dialog that no call of ours waits on says nothing here.
+    [{ ...cell(2_000), waits }, undefined],
+    [{ jobs: jobs.slice(1), waits }, `job1 00:00  waits for you: ${waits}`],
   ]
 
   for (const [change, line] of cases)
     expect(activityOf({ ...quiet, ...change })).toBe(line)
 })
 
-test('a card shows the start while it runs, the failing line after a failure, else no code', () => {
-  const failed = 'File "<cell 3>", line 9, in <module>'
-  const cases: [number, boolean, string, { from: number; count: number }][] = [
-    [20, true, '', { from: 0, count: 8 }],
-    [20, false, 'fine', { from: 0, count: 0 }],
-    [20, false, failed, { from: 7, count: 3 }],
-    // A fold that hides one line costs the row it saves.
-    [9, true, '', { from: 0, count: 9 }],
-    [3, false, 'fine', { from: 0, count: 3 }],
-  ]
+test('a failure says its error first, and loses nothing it does not recognise', () => {
+  const python = [
+    'Traceback (most recent call last):',
+    '  File "<cell 3>", line 2, in <module>',
+    '    boom()',
+    'ValueError: no such',
+    'second line',
+    '(What ran before the error stays. Fix it and run only the rest.)',
+  ].join('\n')
+  const ts = [
+    'error: Edit: String to replace not found',
+    '    [cell 1] in run: await tool("Edit", {})',
+  ].join('\n')
+  const stopped = 'Stopped: time limit of 2 s. Variables are kept.'
 
-  for (const [lines, isRunning, output, shown] of cases)
-    expect(foldOf(lines, { isRunning, output })).toEqual(shown)
+  expect(failureOf(python, 'python', 'x = 1\nboom()')).toMatchObject({
+    error: 'ValueError: no such',
+    tail: 'second line',
+    line: 2,
+    source: 'boom()',
+    isTrace: true,
+  })
+  expect(failureOf(ts, 'ts', 'const a = 1\nawait tool("Edit", {})')).toMatchObject({
+    error: 'error: Edit: String to replace not found',
+    line: 2,
+    isTrace: true,
+  })
+  expect(failureOf(`a\n${stopped}`, 'python', '').error).toBe(stopped)
+  expect(failureOf('one\ntwo', 'python', '')).toMatchObject({
+    lines: ['one', 'two'],
+    error: undefined,
+  })
 })
 
 test('the model’s title names a call, else its first line that does something', () => {
@@ -92,9 +138,15 @@ test('the model’s title names a call, else its first line that does something'
     ['  ', 'import re', 'import re'],
     // A drawing with a control character is refused, and with it the stop buttons.
     ['a\u001b[2K\n\u009bb \u202ec', '', 'a b c'],
+    ['t'.repeat(61), '', `${'t'.repeat(59)}…`],
   ]
 
   for (const [title, code, shown] of cases) expect(titleOf(title, code)).toBe(shown)
+  // A command goes to the screen and to the model: one clean line, cut.
+  expect(brief('Bash', { command: 'git  log\n\u001b[2K--oneline' })).toBe(
+    'Bash git log --oneline',
+  )
+  expect(brief('Bash', { command: 'x'.repeat(99) })).toBe(`Bash ${'x'.repeat(54)}…`)
 })
 
 // A rule's refusal is a value. A hook's makes the call reject.
@@ -103,9 +155,15 @@ for (const [by, refusal] of [
   ['a hook', { deny: 'no' }],
 ] as const)
   test(`an inner call that ${by} refused shows by the prompt, and its code in the pane`, async ($, on) => {
-    fakeKernel(on, 'Bash', { command: '\u001b[2Krm -r build' })
+    const { sandbox } = fakeKernel(on, 'Bash', { command: '\u001b[2Krm -r build' })
+
+    sandbox.enabled = false
     on('agent.call', () => refusal)
+    on('ui.open', () => ({ value: { isPlaced: true } }))
+    on('command.register', () => ({ value: { command: 'codecell' } }))
     mock.session(on)
+    // Reads the sandbox settings.
+    await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
 
     await $.tool.call({
       tool: TOOL,
@@ -115,19 +173,59 @@ for (const [by, refusal] of [
     })
 
     const band = await $.ui.mount(BAND)
-
-    expect(JSON.stringify(await band.drawn())).toMatch(/refused: Bash rm/)
-
     const pane = await $.ui.mount(PANE)
 
-    await pane.press({ key: 'problem' })
+    expect(JSON.stringify(await band.drawn())).toMatch(/refused: Bash rm -r build/)
+    // The warning about the sandbox stays in sight in a narrow pane.
+    expect(JSON.stringify(await pane.drawn())).toMatch(/sandbox off.*⚠.*refused: Bash/)
+
+    await band.press({ key: 'line' })
     expect(JSON.stringify(await pane.drawn())).toMatch(/Clean the build.*rm -r build/)
+    await pane.press({ key: 'back' })
+    expect(JSON.stringify(await pane.drawn())).toMatch(/"call-t1"/)
 
     await band.press({ key: 'dismiss' })
     expect(JSON.stringify(await band.drawn())).not.toMatch(/refused/)
     await pane.unmount()
     await band.unmount()
   })
+
+// Claude Code says apart that a dialog is open, and what the one on screen asks.
+test('code waits for the user only while a dialog of its call is open', async ($, on) => {
+  fakeKernel(on, 'Bash', { command: 'git push' })
+  on('agent.call', () => new Promise(() => {}))
+  on('session.state', (_, e) => ({ status: e.status }))
+  on('ui.render', () => ({ type: 'Box', props: {}, children: [] }) as never)
+  mock.session(on)
+  await runCell($, { background: true })
+
+  const band = await $.ui.mount(BAND)
+  const shown = async () => JSON.stringify(await band.drawn())
+  const prompt = { status: 'waiting', waitingFor: 'permission prompt' } as const
+  let dialogs = 0
+  const ask = (plugin: string) =>
+    $.ui.mount({
+      plugin: 'codecell',
+      component: 'Ask',
+      requestId: `d${dialogs++}`,
+      surface: 'terminal',
+      props: { plugin, tool: 'Bash', input: { command: 'git push' } },
+    } as never)
+
+  await $.session.state(prompt)
+  expect(await shown()).not.toMatch(/waits for you/)
+  await ask('codecell')
+  await $.session.state(prompt)
+  expect(await shown()).toMatch(/waits for you: Bash git push/)
+  // The dialog of another's call.
+  await ask('other')
+  await $.session.state(prompt)
+  expect(await shown()).not.toMatch(/waits for you/)
+  await ask('codecell')
+  await $.session.state({ status: 'busy' })
+  expect(await shown()).not.toMatch(/waits for you/)
+  await band.unmount()
+})
 
 const structuredPatch = [
   {
@@ -140,18 +238,23 @@ const structuredPatch = [
   },
 ]
 
-test('a card draws whole changes only, as many as fit', () => {
+test('a card draws its diffs whole: folded all or none, open as many as fit', () => {
   const change = (lines: number) => ({ file: 'a.ts', diff: '', lines })
-  const [large, small, huge] = [change(30), change(2), change(290)]
+  const [small, large, huge] = [change(2), change(30), change(290)]
 
+  expect(fitting([small, small], false)).toEqual([small, small])
+  expect(fitting([large, small], false)).toEqual([])
   // One that does not fit hides none after it.
-  expect(fitting([large, small, huge], false)).toEqual([small])
   expect(fitting([huge, large, small], true)).toEqual([large, small])
 })
 
 // The folded code hides both from the user.
 const UNSANDBOXED = { command: 'gh pr list', dangerouslyDisableSandbox: true }
 const done = { value: { result: { structuredPatch }, text: 'done' } }
+const created = { value: { result: { structuredPatch: [] }, text: 'done' } }
+const failed = {
+  value: { result: undefined, text: 'exit code 1', isError: true as const },
+}
 
 for (const [what, tool, input, isSandboxed, reply, line] of [
   [
@@ -160,7 +263,24 @@ for (const [what, tool, input, isSandboxed, reply, line] of [
     { file_path: '/project/app/a.ts' },
     true,
     done,
-    /app\/a\.ts.*\+new line.*edited a\.ts/,
+    /"M".*app\/a\.ts.*" \+","1".*" -","1".*\+new line/,
+  ],
+  [
+    'a new file',
+    'Write',
+    { file_path: '/project/new.ts' },
+    true,
+    created,
+    /"A".*new\.ts/,
+  ],
+  // A command with `check=False` that fails is normal work.
+  [
+    'a command that failed',
+    'Bash',
+    { command: 'x' },
+    true,
+    failed,
+    /✓.*1 of 1 call failed/,
   ],
   ['a command outside the sandbox', 'Bash', UNSANDBOXED, true, done, /1 command asked/],
   [
@@ -169,7 +289,7 @@ for (const [what, tool, input, isSandboxed, reply, line] of [
     UNSANDBOXED,
     true,
     { value: { deny: 'no' } },
-    /1 command asked.*refused: Bash gh/,
+    /⚠.*refused: Bash gh pr list.*1 command asked/,
   ],
   ['the flag with no sandbox', 'Bash', UNSANDBOXED, false, done, /^(?!.*asked)/],
 ] as const)
@@ -181,77 +301,38 @@ for (const [what, tool, input, isSandboxed, reply, line] of [
     mock.session(on)
     await $.tool.call({ tool: TOOL, tool_use_id: 't1', code: 'x' })
 
-    const card = await $.ui.mount({
-      plugin: 'codecell',
-      component: 'ToolUse',
-      requestId: 't1',
-      surface: 'terminal',
-      props: {
-        tool: TOOL,
-        tool_use_id: 't1',
-        input: { code: 'x' },
-        output: 'done',
-        isRunning: false,
-        isErrored: false,
-        isInterrupted: false,
-      },
-    } as never)
+    const drawn = await $.ui.mount(card({}))
 
-    expect(JSON.stringify(await card.drawn())).toMatch(line)
-    await card.unmount()
+    expect(JSON.stringify(await drawn.drawn())).toMatch(line)
+    await drawn.unmount()
   })
 
 test('a card can open an output of one long line', async $ => {
-  const card = await $.ui.mount({
-    plugin: 'codecell',
-    component: 'ToolUse',
-    requestId: 't1',
-    surface: 'desktop',
-    props: {
-      tool: TOOL,
-      tool_use_id: 't1',
-      // A title of the wrong type must not cost the card.
-      input: { code: 'x', title: 5 },
-      output: 'y'.repeat(5000),
-      isRunning: false,
-      isErrored: false,
-      isInterrupted: false,
-    },
-  } as never)
+  const drawn = await $.ui.mount(
+    // A title of the wrong type must not cost the card.
+    card({ input: { code: 'x', title: 5 }, output: 'y'.repeat(5000) }, 'desktop'),
+  )
 
-  expect(JSON.stringify(await card.drawn())).not.toMatch(/y{5000}/)
-  await card.press({ key: 'output' })
-  expect(JSON.stringify(await card.drawn())).toMatch(/y{5000}/)
-  await card.unmount()
+  expect(JSON.stringify(await drawn.drawn())).not.toMatch(/y{501}/)
+  await drawn.press({ key: 'more' })
+  expect(JSON.stringify(await drawn.drawn())).toMatch(/y{5000}/)
+  await drawn.unmount()
 })
 
 // A resumed conversation is drawn before `session.start`.
 for (const [value, shows] of [
-  [true, 'show code, 5 lines'],
-  [false, 'show less'],
+  [true, '▸ 5 lines of code'],
+  [false, '▾ show less'],
 ] as const)
   test(`a card drawn before the session starts, verbose ${value}: ${shows}`, async ($, on) => {
     on('config.list', () => ({ value: [{ key: 'verbose', value }] as never }))
-    const card = await $.ui.mount({
-      plugin: 'codecell',
-      component: 'ToolUse',
-      requestId: 't1',
-      surface: 'terminal',
+    const drawn = await $.ui.mount({
+      ...(card({ input: { code: 'a\nb\nc\nd\ne' }, isExpanded: true }) as object),
       viewport: { columns: 55, rows: 40, isFullscreen: true },
-      props: {
-        tool: TOOL,
-        tool_use_id: 't1',
-        input: { code: 'a\nb\nc\nd\ne' },
-        output: 'done',
-        isRunning: false,
-        isErrored: false,
-        isInterrupted: false,
-        isExpanded: true,
-      },
     } as never)
 
-    expect(JSON.stringify(await card.drawn())).toMatch(shows)
-    await card.unmount()
+    expect(JSON.stringify(await drawn.drawn())).toMatch(shows)
+    await drawn.unmount()
   })
 
 for (const hangs of [false, true])

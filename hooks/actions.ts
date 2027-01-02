@@ -4,7 +4,7 @@ import { publish } from './live'
 import { isProgram, NAMES, problemWith, shown, type Values, write } from './options'
 import { held, resetMain } from './pool'
 
-// What both the pane and the command do.
+// What changes an interpreter or an option, after a yes.
 
 /** Undefined when there is nobody to ask, as under `claude -p`. */
 async function confirm($: EngineInterface, question: string, yes: string) {

@@ -13,8 +13,12 @@ export type View = {
     title: string
     language: Language
     startedAt: number
+    /** The tool calls its code made, and how many failed or were refused. */
     calls: number
+    failed?: number
     last?: string
+    /** Since when its code has waited on a tool. Absent while it waits on none. */
+    callSince?: number
     /** Its time limit in seconds. */
     limit?: number
     /** How long its code has run: the time the limit counts. */
@@ -27,17 +31,25 @@ export type View = {
     title: string
     output?: string
   }[]
+  /** The call that a permission dialog on screen asks about, for a call from code. */
+  waits?: string
   /** Interpreters that hold variables. */
   idle: Language[]
-  /** A refusal, crash or time limit, until the user's next prompt. */
-  problem?: { text: string; callId: string }
+  /**
+   * A failure or refusal, until the user's next prompt. `isPassing`: an error of the
+   * code, which the next call ends too.
+   */
+  problem?: { text: string; callId: string; isWarning?: boolean; isPassing?: boolean }
   /** What just ended. Shown for a moment, so that the prompt does not jump. */
   ended?: string
   /** Newest first. */
   recent: Call[]
 }
 
-/** One finished Code call. `id` is its tool_use_id; `note` names what was refused. */
+/** A file that code changed with Edit or Write, by its path from the project folder. */
+export type Edit = { file: string; added: number; removed: number; isNew: boolean }
+
+/** One finished Code call. `id` is its tool_use_id. */
 export type Call = {
   id: string
   jobId?: string
@@ -46,13 +58,18 @@ export type Call = {
   language: Language
   outcome: Outcome
   runMs: number
+  /** The tool calls that ran, and how many of them failed. */
   calls: number
+  failed?: number
   keptChars: number
+  /** The last refused call, and how many were refused. */
   note?: string
+  refusals?: number
+  /** The line of the error that ended the code. */
+  error?: string
   /** How often the code called each tool. */
   tools?: Record<string, number>
-  /** Names of the files that the code changed with Edit and Write. */
-  edited?: string[]
+  edited?: Edit[]
   /** How many commands of the code asked to run outside the sandbox. */
   unsandboxed?: number
   /** In auto mode: calls that the review of the code covered, and that had their own. */
@@ -72,60 +89,8 @@ export type Runtimes = {
   python?: { version?: string; from?: string; path?: string }
 }
 
-export type Tab = 'home' | 'calls' | 'stats' | 'runtimes' | 'settings'
-
-export type StatsView = 'overview' | 'errors' | 'savings'
-
-/** One tool's side of a report, per call where it says a size or a time: medians. */
-export type ToolStats = {
-  calls: number
-  ok: number
-  outputChars: number
-  totalMs: number
-  /** Outputs over 10,000 characters. */
-  big: number
-}
-
-/** What `scripts/usage.py --json` prints. */
-export type Stats = {
-  code: ToolStats
-  bash: ToolStats
-  /** Tool calls made inside Code. */
-  ops: number
-  returned: number
-  printed: number
-  kept: number
-  /** The day, its Code calls and the characters they kept. */
-  days: [string, number, number][]
-  errors: [string, number][]
-  /** A tool called from code, how often, and the characters it returned. */
-  tools: [string, number, number][]
-  parallelSavedMs: number
-  waitMs: number
-  innerFailed: number
-  denied: number
-  timeouts: number
-  hints: number
-}
-
-export type StatsState = {
-  days: number
-  isLoading?: boolean
-  data?: Stats
-  problem?: string
-}
-
-/**
- * `callId`: the call whose code and output the pane shows. `draft`: options changed
- * in the Settings tab and not saved yet.
- */
-export type PaneState = {
-  tab: Tab
-  statsView?: StatsView
-  isHelp?: boolean
-  callId?: string
-  draft?: Record<string, string | number>
-}
+/** `callId`: the call whose code and output the pane shows. Without it, the list. */
+export type PaneState = { callId?: string }
 
 declare module 'claude-code' {
   interface PluginState {
@@ -137,7 +102,6 @@ declare module 'claude-code' {
       opened: StateFamily<boolean | null>
       pane: Shaped<PaneState>
       runtimes: Shaped<Runtimes>
-      stats: Shaped<StatsState>
     }
   }
 }

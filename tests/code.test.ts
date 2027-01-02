@@ -118,10 +118,14 @@ test('the model is told when the code got only a part of an output', async ($, o
 
   fakeKernel(on, 'Bash', { command: 'make test' })
   on('agent.call', () => ({ value }))
-  expect((await runCell($)).result).toMatch(/\(Bash make: Claude Code cut the output/)
+  expect((await runCell($)).result).toMatch(
+    /\(Bash make test: Claude Code cut the output/,
+  )
 
   value = unsaved
-  expect((await runCell($)).result).toMatch(/\(Bash make: Claude Code cut the output/)
+  expect((await runCell($)).result).toMatch(
+    /\(Bash make test: Claude Code cut the output/,
+  )
 
   value = whole
   expect((await runCell($)).result).toBe(whole.text)
