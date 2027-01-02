@@ -481,7 +481,7 @@ test('a call that auto mode gave no verdict on is made once more', async ($, on)
       /cannot judge/,
       2,
     ],
-    [['Blocked by classifier: it deletes data'], /^Blocked/, 1],
+    [['Blocked by classifier: cannot determine the safety of the script'], /^Blocked/, 1],
   ]
   let denials: string[] = []
   let calls = 0
@@ -516,7 +516,7 @@ test('the cell itself is checked once more without a verdict, and runs once', as
   for (const [given, made, ran] of [
     [[unsure], 2, 1],
     [[unsure, unsure, unsure], 2, 0],
-    [['Blocked by classifier: it deletes data'], 1, 0],
+    [['Blocked by classifier: cannot determine the safety of the script'], 1, 0],
   ] as const) {
     denials = [...given]
     checks = 0

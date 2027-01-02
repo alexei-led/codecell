@@ -44,6 +44,27 @@ function hold() {
   }
 }
 
+const JSON_TOKEN =
+  /\s*(?:([[{])|([\]}])|[,:]|"(?:[^"\\\n]|\\.)*"|-?\d[\d.eE+-]*|true|false|null)/y
+
+/** The list or object that starts there, or as much as reads as JSON. */
+function jsonAt(text: string, start: number) {
+  let depth = 0
+  let end = start
+
+  JSON_TOKEN.lastIndex = start
+  while (true) {
+    const token = JSON_TOKEN.exec(text)
+
+    if (!token) break
+    end = JSON_TOKEN.lastIndex
+    if (token[1]) depth++
+    if (token[2] && --depth === 0) return text.slice(start, end)
+  }
+  // With the space after it: what is wrong can be on the next line.
+  return text.slice(start, end) + /^\s*/.exec(text.slice(end))![0]
+}
+
 /** Reads as the text it holds. `.data` is the tool's structured result. */
 class Text extends String {
   data?: Reply['data']
@@ -56,21 +77,27 @@ class Text extends String {
       return JSON.parse(text)
     } catch {}
 
-    const lines = text.split('\n')
-    const found: unknown[] = []
+    let found: unknown[] = []
+    let end = 0
 
-    for (let at = 0; at < lines.length; at++) {
-      // Not an indented one, which is a part of something that is cut.
-      if (!/^[[{]/.test(lines[at]!)) continue
+    // Not an indented one, which is a part of something that is cut.
+    for (const { index } of text.matchAll(/^[[{]/gm)) {
+      if (index < end) continue
 
-      const close = lines.findIndex((line, i) => i > at && /^[\]}]/.test(line))
+      const json = jsonAt(text, index)
 
-      for (const end of [at, close].filter(end => end >= at))
-        try {
-          found.push(JSON.parse(lines.slice(at, end + 1).join('\n')))
-          at = end
-          break
-        } catch {}
+      try {
+        const value = JSON.parse(json)
+
+        end = index + json.length
+        if (/^[^\S\n]*(\n|$)/.test(text.slice(end))) found.push(value)
+      } catch {
+        // A line such as "[warn] old".
+        if (!json.includes('\n')) continue
+        // A broken value: its parts are not the value.
+        found = []
+        break
+      }
     }
     if (found.length === 1) return found[0]
 
@@ -313,6 +340,11 @@ function printFailures(results: Result[], refused: Set<Result>) {
   console.log(`batch: ${bad.length} of ${results.length} failed: ${why}${more}`)
 }
 
+const isPair = (change: unknown): change is [string, string] =>
+  Array.isArray(change) &&
+  change.length === 2 &&
+  change.every(part => typeof part === 'string')
+
 /**
  * Changes a file with Claude Code's Edit tool: `edit(path, old, new)`, or several changes
  * as `edit(path, [[old, new], ...])`. None is made unless each old text is there, once.
@@ -324,10 +356,15 @@ async function edit(
     | [changes: [string, string][], options?: { replaceAll?: boolean }]
 ) {
   const isOne = typeof old === 'string'
-  const changes = (isOne ? [[old, now as string]] : old).map(([from, to]) => [
-    from!.replaceAll('\r\n', '\n'),
-    to!.replaceAll('\r\n', '\n'),
-  ]) as [string, string][]
+  const given: unknown[] = isOne ? [[old, now]] : [...old]
+  const changes = given.map(change => {
+    // A string would be taken for a list of its characters.
+    if (!isPair(change))
+      fail(
+        `edit: ${path}: nothing was changed. The changes are [[old, new], ...], not ${String(JSON.stringify(change)).slice(0, 80)}`,
+      )
+    return change.map(part => part.replaceAll('\r\n', '\n')) as [string, string]
+  })
   const options = (isOne ? last : now) as { replaceAll?: boolean } | undefined
   const isAll = options?.replaceAll === true
   // Edit asks for it, and a rule can refuse it.

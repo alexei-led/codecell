@@ -84,11 +84,17 @@ _streams = {"stdout": sys.stdout, "stderr": sys.stderr}
 def _mend_streams():
     """Flush them, and put them back where a cell closed or replaced them."""
     for name, fd in (("stdout", 1), ("stderr", 2)):
+        with contextlib.suppress(Exception):
+            _streams[name].flush()  # raises when it is closed or detached
+            if getattr(sys, name) is _streams[name]:
+                continue
         with contextlib.suppress(Exception):  # the cell's own can be anything
             getattr(sys, name).flush()
-        if _streams[name].closed:
-            _streams[name] = open(fd, "w", encoding="utf-8", errors="replace", buffering=1, closefd=False)  # noqa: SIM115
-        _streams[name].flush()
+        # A new one: the cell's own can share the buffer of the old one, and closes it when
+        # it goes. It can close the descriptor too.
+        setattr(sys, name, None)
+        os.dup2(_capture.fileno(), fd)
+        _streams[name] = open(fd, "w", encoding="utf-8", errors="replace", buffering=1, closefd=False)  # noqa: SIM115
         setattr(sys, name, _streams[name])
 
 
@@ -164,11 +170,15 @@ class ToolResult(str):
         for start in re.finditer(r"^[\[{]", self, re.M):
             if start.start() < end:
                 continue
-            with contextlib.suppress(ValueError):
-                value, after = json.JSONDecoder().raw_decode(self, start.start())
-                if not self[after:].split("\n", 1)[0].strip():
-                    found.append(value)
-                    end = after
+            try:
+                value, end = json.JSONDecoder().raw_decode(self, start.start())
+            except json.JSONDecodeError as error:
+                if "\n" in self[start.start() : error.pos]:  # a broken value: its parts are not the value
+                    found = []
+                    break
+                continue  # a line such as "[warn] old"
+            if not self[end:].split("\n", 1)[0].strip():
+                found.append(value)
         if len(found) == 1:
             return found[0]
         what = f"{len(found)} JSON values: parse each line" if found else "no JSON value"
@@ -306,7 +316,7 @@ def _closest(text, old):
     found = [set(words.findall(line)) for line in lines]
 
     def likeness(at):
-        return sum(2 * len(a & b) / (len(a) + len(b)) for a, b in zip(wanted, found[at:], strict=False) if a and b)
+        return sum(2 * len(a & b) / (len(a) + len(b)) for a, b in zip(wanted, found[at:]) if a and b)  # noqa: B905 (Python 3.9)
 
     at = max(range(len(lines)), key=likeness)
     if likeness(at) < sum(map(bool, wanted)) / 3:
@@ -317,12 +327,16 @@ def _closest(text, old):
 def edit(path, old, new=None, *, replace_all=False):
     """Change a file with Claude Code's Edit tool: `edit(path, old, new)`, or several changes
     as `edit(path, [(old, new), ...])`. None is made unless each old text is there, once."""
-    changes = [(old, new)] if isinstance(old, str) else [tuple(change) for change in old]
+    changes = [(old, new)] if isinstance(old, str) else list(old)
+    for change in changes:
+        # A string would be taken for a pair of its characters.
+        if not isinstance(change, (list, tuple)) or [type(part) for part in change] != [str, str]:
+            raise ToolError(f"edit: {path}: nothing was changed. The changes are [(old, new), ...], not {change!r:.80}")
+    changes = [tuple(part.replace("\r\n", "\n") for part in change) for change in changes]
     path = str(path)
     read = tool("Read", file_path=path, limit=1)  # Edit asks for it, and a rule can refuse it
     text = _text_of(((read.data or {}).get("file") or {}).get("filePath", path))
     for number, (old, new) in enumerate(changes, 1):
-        old, new = (part.replace("\r\n", "\n") for part in (old, new))
         count = text.count(old) if old else 0
         problem = ""
         if not old:
@@ -449,7 +463,7 @@ def _trim(report):
 
 def _unset(code):
     """The names that the code would have set."""
-    with contextlib.suppress(SyntaxError):  # also for an await outside of a function
+    with contextlib.suppress(Exception):  # an await outside of a function, or text that is no code
         names = symtable.symtable(code, "cell", "exec").get_symbols()
         set_here = [name.get_name() for name in names if name.is_assigned() or name.is_imported()]
         return [name for name in set_here if name not in _main.__dict__]

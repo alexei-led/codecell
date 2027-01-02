@@ -7,6 +7,7 @@
 - After an error Python names the variables that the code did not get to set. The traceback has one line for each of your own frames and none of the standard library's.
 - Python has more names without an import: `sys`, `time`, `datetime`, `math`, `shutil`, `tempfile`, `itertools`, `statistics`, `collections`, `Counter`, `defaultdict` and `ThreadPoolExecutor`. Each is loaded when the code first uses it.
 - **Printed output over 20,000 bytes is cut in the middle.** It was 30,000. The result still names a file with all of it, now for a background job too.
+- `maxTimeout` can go up to 1800 seconds. It was 1140.
 - Claude is told to run a suite, a build or a wait of over 2 minutes in the background.
 - When the conversation is compacted, the summary lists the variables that are still there.
 - In auto mode, a text put together with `+` from constants counts as spelled out, as an f-string does: `bash("git -C " + repo + " log")`. So such a call needs no second review.

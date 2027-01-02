@@ -125,6 +125,7 @@ class Kernel:
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE if pipe_errors else None,
             encoding="utf-8",
+            errors="backslashreplace",  # half of an emoji, as JSON.stringify sends it
             cwd=cwd,
         )
         self.cells = 0
@@ -420,6 +421,15 @@ SCENARIOS = {
             Cell("print('c')", "c\n"),
             Cell("import io, sys\nsys.stdout = io.StringIO()\nprint('kept out')", ""),
             Cell("print('d')", "d\n"),
+            # These share the buffer, or the descriptor, and close it when they go.
+            Cell(
+                "sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8')\nprint('e')\n1 / 0",
+                ok=False,
+                has=("e\n", "ZeroDivisionError"),
+            ),
+            Cell("sys.stdout = io.TextIOWrapper(sys.stdout.detach(), encoding='utf-8')\nprint('f')", "f\n"),
+            Cell("sys.stdout = open(1, 'w')\nprint('g')", "g\n"),
+            Cell("print('h'); os.system('echo i')", has=("h\n", "i\n")),
         ]
     },
     "a forked child does not end the cell": {
@@ -602,25 +612,6 @@ SCENARIOS = {
             Cell("datetime(2027, 1, 2).year", "2027\n"),
         ]
     },
-    "json() finds the one value between other lines": {
-        "py": [
-            Cell("bash('x').json()['a']", "1\n", reply=says('{"a": 1}')),
-            Cell("bash('x').json()", "[{'a': 1}]\n", reply=says('[warn] old\n[\n  {\n    "a": 1\n  }\n]\nhint: new')),
-            Cell("bash('x').json()", ok=False, has=("2 JSON values",), reply=says('{"a": 1}\n{"a": 2}')),
-            # A part of a cut value is not the value.
-            Cell("bash('x').json()", ok=False, has=("no JSON value",), reply=says('[\n  {"a": 1}\n')),
-        ],
-        "ts": [
-            Cell("(await bash('x')).json().a", "1\n", reply=says('{"a": 1}')),
-            Cell(
-                "JSON.stringify((await bash('x')).json())",
-                '[{"a":1}]\n',
-                reply=says('[warn] old\n[\n  {\n    "a": 1\n  }\n]\nhint: new'),
-            ),
-            Cell("(await bash('x')).json()", ok=False, has=("2 JSON values",), reply=says('{"a": 1}\n{"a": 2}')),
-            Cell("(await bash('x')).json()", ok=False, has=("no JSON value",), reply=says('[\n  {"a": 1}\n')),
-        ],
-    },
     "a result prints as its text": {
         "py": [Cell("bash('ls')", "ran ls\n"), Cell("[bash('ls')]", "['ran ls']\n")],
         "ts": [Cell("await bash('ls')", "ran ls\n"), Cell("console.log([await bash('ls')])", '[\n  "ran ls"\n]\n')],
@@ -631,6 +622,8 @@ SCENARIOS = {
     "an error says what it left unset": {
         "py": [
             Cell("a = 1\n1 / 0\nb = 2\ndef c(): d = 1", ok=False, has=("the error: b, c\n",)),
+            Cell("a", "1\n"),
+            Cell("b = '\ud83d'", ok=False, has=("UnicodeEncodeError",)),
             Cell("a", "1\n"),
         ]
     },
@@ -677,6 +670,34 @@ def test_a_cell_does_not_wait_for_a_command_it_left_running(project):
     kernel.close()
 
 
+JSON_IN_TEXT = [
+    # the text, then the value or what the error says
+    ('{"a": 1}', {"a": 1}),
+    ('[warn] old\n[12:30] x\n[\n  {\n    "a": "]"\n  }\n]\nhint: new', [{"a": "]"}]),
+    ('[\n{\n"a":1\n},\n{\n"b":2\n}\n]\nwarn', [{"a": 1}, {"b": 2}]),
+    ('[{"a":1},\n{"a":2}]\nwarn', [{"a": 1}, {"a": 2}]),
+    ('{"a": 1}\n{"a": 2}', "2 JSON values"),
+    # A part of a value that is cut or broken is not the value.
+    ('[\n  {"a": 1}\n', "no JSON value"),
+    ('[\n{"a":1},\n{"b":2}\n', "no JSON value"),
+    ('[\n{"a":1},\n{"b":2}\n][]', "no JSON value"),
+    ('[\n{"a":1}\n{"b":2}\n]', "no JSON value"),
+]
+
+
+@pytest.mark.parametrize("language", ["py", "ts"])
+@pytest.mark.parametrize(("text", "expected"), JSON_IN_TEXT)
+def test_json_finds_the_one_value_between_other_lines(shared, language, text, expected):
+    code = "print(json.dumps(bash('x').json(), separators=(',', ':')))"
+    if language == "ts":
+        code = "console.log(JSON.stringify((await bash('x')).json()))"
+    if isinstance(expected, str):
+        cell = Cell(code, ok=False, has=(expected,), reply=says(text))
+    else:
+        cell = Cell(code, json.dumps(expected, separators=(",", ":")) + "\n", reply=says(text))
+    shared(language).check(cell)
+
+
 EDITS = [
     # changes, whether it works, what the file then has, what the error says
     ([("one = 1", "one = 9"), ("one = 9", "one = 8")], True, "one = 8\ntwo = 2\ntwo = 2\n", ()),
@@ -684,6 +705,8 @@ EDITS = [
     ([("one  =  1", "x")], False, None, ("The closest, from line 1:\none = 1",)),
     ([("two = 2", "x")], False, None, ("2 times, at lines 2, 3",)),
     ([("", "x")], False, None, ("empty",)),
+    (["on", "tw"], False, None, ("nothing was changed. The changes are", "on")),
+    ([("one = 1", "x"), ("two = 2\r\ntwo = 2", "y")], True, "x\ny\n", ()),
     ([("one = 1", "x"), ("x", "no")], False, "x\ntwo = 2\ntwo = 2\n", ("denied", "1 of 2 changes are in")),
 ]
 
@@ -698,7 +721,7 @@ def test_edit_makes_all_changes_or_says_which_one_cannot_be(shared, tmp_path, la
     code = f"edit({json.dumps(str(path))}, {json.dumps(changes)})"
     shared(language).check(Cell(code if language == "py" else f"await {code}", ok=ok, has=says, reply=files))
     assert path.read_text() == (after or before)
-    assert files.calls[0] == "Read"  # a deny rule for the file holds
+    assert files.calls[:1] != ["Edit"]  # a deny rule for the file holds
 
 
 @pytest.mark.parametrize("language", ["py", "ts"])
@@ -850,6 +873,8 @@ def test_the_interpreter_starts_on_the_system_python(project):
     """On macOS that is 3.9, the oldest that a user can have."""
     kernel = Kernel("system py", project)
     kernel.check(Cell("[r.ok for r in batch(['ls'])]", "[True]\n"))
+    (project / "a.txt").write_text("limit = 30\n")
+    kernel.check(Cell("edit('a.txt', 'limit  = 30', 'x')", ok=False, has=("The closest, from line 1",), reply=Files()))
     kernel.close()
 
 

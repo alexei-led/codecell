@@ -36,7 +36,7 @@
     "maxTimeout": {
       "type": "number",
       "title": "Longest time limit (seconds)",
-      "description": "The most the model can ask for, up to 1140. Longer work runs in the background",
+      "description": "The most the model can ask for, up to 1800. Longer work runs in the background",
       "default": 600
     },
     "backgroundTimeout": {

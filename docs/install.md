@@ -55,15 +55,15 @@ The path must be absolute or start with `~`. Separate several folders with `:`. 
 
 Open `/config`, or type `/codecell set <option> <value>`. Both change the same values, the options below. They are kept in your user settings, under `pluginConfigs`: the mod has no file of its own. A change reloads the mod, and variables are lost.
 
-| Option              | Default                          | Meaning                                                                                                                                   |
-| ------------------- | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `timeout`           | 120                              | Seconds of running time for a call that gives no limit. Time that waits for tool calls does not count.                                    |
-| `maxTimeout`        | 600                              | The longest limit that the model can ask for, up to 1140. Claude Code ends a call after 20 minutes. Use a background job for longer work. |
-| `backgroundTimeout` | 3600                             | The default and the longest limit of a background job.                                                                                    |
-| `python`            | empty                            | The Python command. Empty: the environment that uv finds, else `.venv`, else `python3`.                                                   |
-| `bun`               | `bun --no-install --no-env-file` | The Bun command. The flags stop Bun from fetching packages and from loading the `.env` files of the project.                              |
-| `use`               | `balanced`                       | How much Claude is told to use `Code`. See [the levels](#use).                                                                            |
-| `steer`             | `auto`                           | What happens to inline code in Bash. See [the table](#steer).                                                                             |
+| Option              | Default                          | Meaning                                                                                                      |
+| ------------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `timeout`           | 120                              | Seconds of running time for a call that gives no limit. Time that waits for tool calls does not count.       |
+| `maxTimeout`        | 600                              | The longest limit that the model can ask for, up to 1800. Use a background job for longer work.              |
+| `backgroundTimeout` | 3600                             | The default and the longest limit of a background job.                                                       |
+| `python`            | empty                            | The Python command. Empty: the environment that uv finds, else `.venv`, else `python3`.                      |
+| `bun`               | `bun --no-install --no-env-file` | The Bun command. The flags stop Bun from fetching packages and from loading the `.env` files of the project. |
+| `use`               | `balanced`                       | How much Claude is told to use `Code`. See [the levels](#use).                                               |
+| `steer`             | `auto`                           | What happens to inline code in Bash. See [the table](#steer).                                                |
 
 You can also give options at start, for one session:
 
@@ -103,7 +103,7 @@ The level sets the description of `Code`. Except for `low`, it also sets a secti
 | ------------------------------------------------ | ------------------------------------------------------------- |
 | A call stops with `time limit of 120 s`          | Raise `timeout`, or ask for a background job                  |
 | A long background job stops after an hour        | Raise `backgroundTimeout`                                     |
-| The model asks for more than 600 s and gets less | Raise `maxTimeout`, up to 1140, or ask for a background job   |
+| The model asks for more than 600 s and gets less | Raise `maxTimeout`, up to 1800, or ask for a background job   |
 | Bash refuses an inline script that you want      | Set `steer` to `hint` or `off`                                |
 | Claude uses Bash where you want `Code`           | Set `use` to `high` or `max`                                  |
 | Claude uses `Code` where you want Bash or Edit   | Set `use` to `balanced` or `low`                              |

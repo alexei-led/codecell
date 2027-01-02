@@ -69,7 +69,7 @@ test('a value that the limits or the kind rule out is refused', () => {
   }
 
   expect(problemWith('timeout', 601, values)).toMatch(/at most maxTimeout/)
-  expect(problemWith('maxTimeout', 1141, values)).toMatch(/at most 1140/)
+  expect(problemWith('maxTimeout', 1801, values)).toMatch(/at most 1800/)
   expect(problemWith('maxTimeout', 60, values)).toMatch(/at least timeout/)
   expect(problemWith('timeout', Number.NaN, values)).toMatch(/whole number/)
   expect(problemWith('steer', 'no', values)).toMatch(/auto, deny, hint, off/)
