@@ -21,7 +21,7 @@ import {
 } from './live'
 import { oldNameNotice } from './notice'
 import { drawPane, PANE, pressKey, restorePane, setFocused } from './pane'
-import { dropMain, endTurn } from './pool'
+import { dropMain, endTurn, languagesOf } from './pool'
 import { judge } from './review'
 import { findRuntimes } from './runtimes'
 import { codeTool, TOOL } from './tool'
@@ -162,6 +162,17 @@ export const register: Register = (on, options) => {
       await Promise.all([dropJobs($), dropMain($)])
     }
     return next(e)
+  })
+
+  // The summary else drops the names, and the model computes again what it still has.
+  on('session.compact', (_, e, next) => {
+    const languages = languagesOf(e.agentId)
+
+    if (languages.length === 0) return next(e)
+
+    const keep = `The Code tool's variables outlive this summary (${languages.join(', ')}). List those still of use: name, language and what each holds.`
+
+    return next({ ...e, instructions: [e.instructions, keep].filter(Boolean).join('\n') })
   })
 
   on('turn.start', async (_, e, next) => {

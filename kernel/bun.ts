@@ -11,6 +11,7 @@ import {
   fstatSync,
   ftruncateSync,
   mkdirSync,
+  mkdtempSync,
   openSync,
   readSync,
   utimesSync,
@@ -18,8 +19,9 @@ import {
   writeSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
+import { dirname } from 'node:path'
 
-const OUTPUT_LIMIT = 30_000 // bytes returned to the model per cell
+const OUTPUT_LIMIT = 20_000 // bytes returned to the model per cell
 // Bytes of a cut output that go to a file: an endless loop prints more.
 const WHOLE_LIMIT = 10_000_000
 
@@ -59,7 +61,10 @@ function shorten(size: number, name?: string) {
 
   if (name && size <= WHOLE_LIMIT)
     try {
-      const whole = `${tmpdir()}/${name}`
+      // A job's own folder goes with it, and the model reads the file later. start.sh
+      // deletes a folder of this name after some days.
+      const folder = isJob ? mkdtempSync(`${dirname(tmpdir())}/codecell.`) : tmpdir()
+      const whole = `${folder}/${name}`
       const bytes = Buffer.alloc(size)
       const lineAt = (end: number) => {
         let line = 1
@@ -84,7 +89,7 @@ function finish(ok: boolean, end?: { note: string; stopped?: Stopped }, error?: 
   const text =
     size <= OUTPUT_LIMIT
       ? read(0, size)
-      : shorten(size, end || isJob ? undefined : `cell-${cell.id}.txt`)
+      : shorten(size, end && !isJob ? undefined : `cell-${cell.id}.txt`)
 
   ftruncateSync(captured, 0)
   send({

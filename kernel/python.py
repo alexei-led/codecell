@@ -23,6 +23,7 @@ import contextlib
 import faulthandler
 import gc
 import glob
+import importlib
 import inspect
 import itertools
 import json
@@ -32,6 +33,7 @@ import platform
 import queue
 import re
 import signal
+import symtable
 import sys
 import tempfile
 import threading
@@ -41,7 +43,7 @@ import types
 from pathlib import Path
 from typing import Any
 
-OUTPUT_LIMIT = 30_000  # bytes returned to the model per cell
+OUTPUT_LIMIT = 20_000  # bytes returned to the model per cell
 WHOLE_LIMIT = 10_000_000  # bytes of a cut output that go to a file: an endless loop prints more
 KILL_GRACE = 5  # seconds a cell gets to unwind after an interrupt
 
@@ -76,14 +78,28 @@ def _redirect_standard_streams():
     os.dup2(fd, 2)
 
 
+_streams = {"stdout": sys.stdout, "stderr": sys.stderr}
+
+
 def _mend_streams():
-    """Flush them, or open them again where a cell closed or replaced them."""
+    """Flush them, and put them back where a cell closed or replaced them."""
     for name, fd in (("stdout", 1), ("stderr", 2)):
-        try:
+        with contextlib.suppress(Exception):  # the cell's own can be anything
             getattr(sys, name).flush()
-        except (AttributeError, ValueError):
-            stream = open(fd, "w", encoding="utf-8", errors="replace", buffering=1, closefd=False)  # noqa: SIM115
-            setattr(sys, name, stream)
+        if _streams[name].closed:
+            _streams[name] = open(fd, "w", encoding="utf-8", errors="replace", buffering=1, closefd=False)  # noqa: SIM115
+        _streams[name].flush()
+        setattr(sys, name, _streams[name])
+
+
+def _folder_for_output():
+    """A job's own folder goes with it, and the model reads the file later. So it is put
+    beside that, under a name that start.sh deletes after some days."""
+    folder = Path(tempfile.gettempdir())
+    if _is_job:
+        folder = folder.parent / f"codecell.{os.urandom(3).hex()}"
+        folder.mkdir(0o700)
+    return folder
 
 
 def _take_output(name):
@@ -102,7 +118,7 @@ def _take_output(name):
         if name and size <= WHOLE_LIMIT:
             with contextlib.suppress(OSError):  # the cell can have deleted the folder
                 data = os.pread(fd, size, 0)
-                whole = Path(tempfile.gettempdir(), name)
+                whole = _folder_for_output() / name
                 whole.write_bytes(data)
                 first, last = (data.count(b"\n", 0, end) + 1 for end in (half, size - half - 1))
                 cut += f", lines {first} to {last}. All of it is in {whole}: search that, do not run the code again"
@@ -122,6 +138,8 @@ class ToolResult(str):
     """What the model would read, as a str; `.data` is the tool's structured result.
     A result of bash() also has `.ok` and `.code`: they say how the command ended.
 
+    `.json()` reads the one JSON value in it.
+
     Models also write `await tool()`, `.text`, `.stdout` and `["file"]`, each of which
     would cost a failed call. None of them means anything else on a str.
     """
@@ -136,6 +154,25 @@ class ToolResult(str):
     @property
     def text(self):
         return str(self)
+
+    def json(self):
+        """The JSON value, also with other lines around it: a command's stderr is in the text."""
+        with contextlib.suppress(ValueError):
+            return json.loads(self)
+        found, end = [], 0
+        # Not an indented one, which is a part of something that is cut.
+        for start in re.finditer(r"^[\[{]", self, re.M):
+            if start.start() < end:
+                continue
+            with contextlib.suppress(ValueError):
+                value, after = json.JSONDecoder().raw_decode(self, start.start())
+                if not self[after:].split("\n", 1)[0].strip():
+                    found.append(value)
+                    end = after
+        if len(found) == 1:
+            return found[0]
+        what = f"{len(found)} JSON values: parse each line" if found else "no JSON value"
+        raise ValueError(f"{what}. It starts with: {self[:200]}")
 
     def __getattr__(self, name):
         if isinstance(self.data, dict) and name in self.data:
@@ -170,7 +207,11 @@ def tool(name, input=None, /, **arguments):
     finally:
         _calls.pop(call_id, None)
     if reply.get("error") is not None:
-        raise ToolError(f"{name}: {reply['error']}")
+        hint = ""
+        if name == "Edit" and "String to replace not found" in reply["error"]:
+            with contextlib.suppress(OSError, KeyError):
+                hint = "\n" + _closest(_text_of(arguments["file_path"]), arguments["old_string"])
+        raise ToolError(f"{name}: {reply['error']}{hint}")
     saved = reply.get("saved")
     text = Path(saved).read_text("utf-8", "replace") if saved else reply.get("text") or ""
     result = ToolResult(text)
@@ -252,6 +293,61 @@ def batch(commands, *, stop_on_error=False, workers=8, **arguments):
     return results
 
 
+def _text_of(path):
+    """A file as Edit compares it: with the line ends of Unix."""
+    return Path(path).read_text("utf-8", "replace")
+
+
+def _closest(text, old):
+    """The lines that are most like `old`, which is not in the text."""
+    words = re.compile(r"\w+|[^\w\s]")
+    wanted = [set(words.findall(line)) for line in old.strip("\n").split("\n")[:20]]
+    lines = text.split("\n")[:50_000]
+    found = [set(words.findall(line)) for line in lines]
+
+    def likeness(at):
+        return sum(2 * len(a & b) / (len(a) + len(b)) for a, b in zip(wanted, found[at:], strict=False) if a and b)
+
+    at = max(range(len(lines)), key=likeness)
+    if likeness(at) < sum(map(bool, wanted)) / 3:
+        return "No lines of the file are like it."
+    return "\n".join([f"The closest, from line {at + 1}:", *(line[:200] for line in lines[at : at + len(wanted)])])
+
+
+def edit(path, old, new=None, *, replace_all=False):
+    """Change a file with Claude Code's Edit tool: `edit(path, old, new)`, or several changes
+    as `edit(path, [(old, new), ...])`. None is made unless each old text is there, once."""
+    changes = [(old, new)] if isinstance(old, str) else [tuple(change) for change in old]
+    path = str(path)
+    read = tool("Read", file_path=path, limit=1)  # Edit asks for it, and a rule can refuse it
+    text = _text_of(((read.data or {}).get("file") or {}).get("filePath", path))
+    for number, (old, new) in enumerate(changes, 1):
+        old, new = (part.replace("\r\n", "\n") for part in (old, new))
+        count = text.count(old) if old else 0
+        problem = ""
+        if not old:
+            problem = "the old text is empty"
+        elif old == new:
+            problem = "the old and the new text are the same"
+        elif not count:
+            problem = f"the old text is not there. {_closest(text, old)}"
+        elif count > 1 and not replace_all:
+            at = [text.count("\n", 0, found.start()) + 1 for found in re.finditer(re.escape(old), text)]
+            problem = f"the old text is there {count} times, at lines {', '.join(map(str, at[:9]))}"
+        if problem:
+            raise ToolError(f"edit: {path}: nothing was changed. Change {number} of {len(changes)}: {problem}")
+        text = text.replace(old, new)
+    everywhere = {"replace_all": True} if replace_all else {}
+    for number, (old, new) in enumerate(changes, 1):
+        try:
+            tool("Edit", file_path=path, old_string=old, new_string=new, **everywhere)
+        except ToolError as error:
+            if number == 1:
+                raise
+            raise ToolError(f"{error}\n(edit: {number - 1} of {len(changes)} changes are in {path}.)") from None
+    return ToolResult(f"{path}: {len(changes)} changed")
+
+
 def jobs():
     """The background jobs still running."""
     return tool("@jobs").data
@@ -281,10 +377,25 @@ _main_thread = threading.get_ident()
 _pid = os.getpid()
 
 _main = types.ModuleType("__main__")
-_main.__dict__.update(tool=tool, bash=bash, batch=batch, jobs=jobs, stop=stop, ToolError=ToolError)
+_main.__dict__.update(tool=tool, bash=bash, batch=batch, edit=edit, jobs=jobs, stop=stop, ToolError=ToolError)
 # Cells use these and often do not import them.
 _main.__dict__.update(glob=glob, json=json, os=os, re=re, Path=Path)
 sys.modules["__main__"] = _main
+# These too, but loaded only for a cell that has the name.
+_MODULES = "collections datetime itertools math pathlib shutil statistics sys tempfile time"
+_IMPORTS = {name: (name, None) for name in _MODULES.split()} | {
+    "Counter": ("collections", "Counter"),
+    "defaultdict": ("collections", "defaultdict"),
+    "ThreadPoolExecutor": ("concurrent.futures", "ThreadPoolExecutor"),
+}
+
+
+def _import_what_it_names(tree):
+    names = {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)}
+    for name in names & _IMPORTS.keys() - _main.__dict__.keys():
+        module, attribute = _IMPORTS[name]
+        found = importlib.import_module(module)
+        _main.__dict__[name] = getattr(found, attribute) if attribute else found
 
 
 async def _run_parts(parts):
@@ -299,6 +410,7 @@ async def _run_parts(parts):
 def _execute(code, name):
     linecache.cache[name] = (len(code), None, code.splitlines(True), name)
     tree = ast.parse(code, name)
+    _import_what_it_names(tree)
     last = tree.body.pop() if tree.body and isinstance(tree.body[-1], ast.Expr) else None
     value = None
     parts = [compile(tree, name, "exec", ast.PyCF_ALLOW_TOP_LEVEL_AWAIT)]
@@ -312,7 +424,36 @@ def _execute(code, name):
         for part in parts:
             value = eval(part, _main.__dict__)
     if value is not None:
-        print(repr(value))
+        print(value if isinstance(value, ToolResult) else repr(value))
+
+
+_LIBRARY = f"{Path(os.__file__).parent}{os.sep}"
+
+
+def _trim(report):
+    """Leaves the frames of the cell, the project and its packages, a line for each."""
+    for cause in (report.__cause__, report.__context__):
+        if cause is not None:
+            _trim(cause)
+    # Before the cell: the kernel's own, and those of asyncio under a top-level await.
+    frames = list(itertools.dropwhile(lambda frame: not frame.filename.startswith("<cell "), report.stack))
+    frames = [
+        traceback.FrameSummary(frame.filename, frame.lineno, frame.name, line=(frame.line or "")[:200])
+        for frame in frames or report.stack
+        if frame.filename != __file__
+        and not frame.filename.startswith("<frozen ")
+        and (not frame.filename.startswith(_LIBRARY) or "site-packages" in frame.filename)
+    ]
+    report.stack = traceback.StackSummary.from_list(frames)
+
+
+def _unset(code):
+    """The names that the code would have set."""
+    with contextlib.suppress(SyntaxError):  # also for an await outside of a function
+        names = symtable.symtable(code, "cell", "exec").get_symbols()
+        set_here = [name.get_name() for name in names if name.is_assigned() or name.is_imported()]
+        return [name for name in set_here if name not in _main.__dict__]
+    return []
 
 
 def _run(cell):
@@ -334,16 +475,16 @@ def _run(cell):
             cell.error += f": {str(error).split(':')[0]}"
         _mend_streams()
         report = traceback.TracebackException.from_exception(error)
-        # The kernel's own frames, and those of asyncio under a top-level await.
-        frames = list(itertools.dropwhile(lambda frame: not frame.filename.startswith("<cell "), report.stack))
-        frames = [frame for frame in frames or report.stack if frame.filename != __file__]
-        report.stack = traceback.StackSummary.from_list(frames)
+        _trim(report)
         print("".join(report.format()), end="")
+        unset = _unset(cell.code)
+        if unset:
+            print(f"Not set, because of the error: {', '.join(unset[:20])}")
     return False
 
 
 def _finish(cell, ok, lost=False):
-    output, size = _take_output(None if lost or _is_job else f"cell-{cell.id}.txt")
+    output, size = _take_output(None if lost and not _is_job else f"cell-{cell.id}.txt")
     if cell.stopped_by:  # said here, since the code can catch the interrupt
         why = f"time limit of {cell.timeout:g} s" if cell.stopped_by == "timeout" else "interrupted"
         fate = "The code ignored the interrupt, so the kernel restarts and variables are lost." if lost else ""

@@ -496,6 +496,70 @@ test('a call that auto mode gave no verdict on is made once more', async ($, on)
   }
 })
 
+test('the cell itself is checked once more without a verdict, and runs once', async ($, on) => {
+  let denials: string[] = []
+  let checks = 0
+
+  const unsure = 'The model is busy, so auto mode cannot determine the safety of Code.'
+  const { timeouts } = fakeKernel(on, 'Bash', { command: 'x' })
+
+  on('agent.call', () => ({ value: { result: {}, text: 'ran' } }))
+  on('tool.check', () => {
+    const reason = denials[checks++]
+
+    return reason ? { decision: 'deny', reason } : { decision: 'allow' }
+  })
+  for (const [given, made, ran] of [
+    [[unsure], 2, 1],
+    [[unsure, unsure, unsure], 2, 0],
+    [['Blocked by classifier: it deletes data'], 1, 0],
+  ] as const) {
+    denials = [...given]
+    checks = 0
+    timeouts.length = 0
+    await callTool($, `t${made}${ran}`)
+    expect([checks, timeouts.length]).toEqual([made, ran])
+  }
+})
+
+test('the code does not read the line about a cd', async ($, on) => {
+  const notice = 'Shell cwd was reset to /project'
+  let value: { text: string; result: unknown; isError?: true } = {
+    text: `out\n${notice}`,
+    result: {},
+  }
+
+  fakeKernel(on, 'Bash', { command: 'cd /; x' })
+  on('agent.call', () => ({ value }) as never)
+  expect((await runCell($)).result).toBe('out')
+  value = { text: notice, result: {} }
+  expect((await runCell($)).result).toBe('(no output)')
+  value = { text: `${notice}\nmore`, result: {} }
+  expect((await runCell($)).result).toBe(`${notice}\nmore`)
+})
+
+test('a compaction is told of variables that outlive it', async ($, on) => {
+  const told: (string | undefined)[] = []
+  const messages = [{ role: 'user' as const, text: 'x', toolUses: [] }]
+  const compaction = {
+    trigger: 'manual',
+    instructions: 'the plan',
+    messages,
+  } as const
+
+  fakeKernel(on, 'Bash', { command: 'x' })
+  on('agent.call', () => ({ value: { result: {}, text: 'ran' } }))
+  on('session.compact', (_, e) => {
+    told.push(e.instructions)
+    return { messages }
+  })
+  await $.session.compact(compaction)
+  await runCell($)
+  await $.session.compact(compaction)
+  expect(told[0]).toBe('the plan')
+  expect(told[1]).toMatch(/^the plan\n.*variables outlive this summary \(python\)/)
+})
+
 test('a drawing that fails does not cost the result of code that ran', async () => {
   const fail = () => {
     throw new Error('no screen')

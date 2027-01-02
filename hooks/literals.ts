@@ -3,7 +3,7 @@ import type { Language } from '../types'
 /** A part of a string: its own text, or the place of a variable. Undefined: of anything else. */
 type Part = string | { name: string } | undefined
 type Token =
-  | { kind: 'string'; parts: Part[] }
+  | { kind: 'string'; parts: Part[]; isNumber?: true }
   | { kind: 'word'; text: string }
   /** `pair`: for a closing bracket, where the one that it closes is. */
   | { kind: 'mark'; text: string; pair?: number }
@@ -163,7 +163,7 @@ function readTokens(code: string, language: Language): Token[] {
     const mark = isSpace ? undefined : matchAt(MARK, code, at)?.[0]
 
     if (word) tokens.push({ kind: 'word', text: word })
-    else if (number) tokens.push({ kind: 'string', parts: [number] })
+    else if (number) tokens.push({ kind: 'string', parts: [number], isNumber: true })
     else if (mark && !pattern) {
       const pair = /^[)\]}]$/.test(mark) ? open.pop() : undefined
 
@@ -244,28 +244,53 @@ function readVariables(tokens: Token[], isPython: boolean) {
       // A line that starts with `.` or `+` goes on with the last one.
       !(textAt(next) === '\n' && /^[-+.?|&*%<>=]/.test(textAt(next + 1))))
 
+  /** `"a"`, or `"a" + b`, and where it ends. `isString`: a variable alone can be a list. */
+  const sumAt = (from: number) => {
+    const parts: Part[] = []
+    let isString = false
+
+    for (let at = from; ; at++) {
+      const token = tokens[at]
+      const isNext = textAt(at + 1) === '+'
+
+      if (!token || token.kind === 'mark') return undefined
+      // `1 + 2` is no text.
+      if (token.kind === 'string' && token.isNumber && (isNext || at > from))
+        return undefined
+      if (token.kind === 'string') {
+        parts.push(...token.parts)
+        isString = true
+      } else parts.push({ name: token.text })
+      if (!isNext) return { parts, isString, end: at + 1 }
+      at++
+      if (textAt(at + 1) === '\n') at++
+    }
+  }
   /** The strings of a list, if it has nothing else. */
   const listAt = (at: number): Part[][] => {
-    const items = tokens.slice(at + 1, closers.get(at) ?? at + 1)
-    const strings = items.flatMap(item => (item.kind === 'string' ? [item.parts] : []))
-    const isPlain = items.every(
-      (item, i) =>
-        (item.kind === 'string' && isWhole(at + i + 2)) ||
-        (item.kind === 'mark' && item.text === ','),
-    )
+    const close = closers.get(at) ?? at
+    const strings: Part[][] = []
 
-    return isPlain && strings.length > 0 ? strings : [UNREAD]
+    for (let item = at + 1; item < close; item++) {
+      const sum = sumAt(item)
+
+      if (!sum?.isString || !(sum.end === close || textAt(sum.end) === ','))
+        return [UNREAD]
+      strings.push(sum.parts)
+      item = sum.end
+    }
+    return strings.length > 0 ? strings : [UNREAD]
   }
   const valuesAt = (at: number, isLoop = false): Part[][] => {
     const token = tokens[at]
-    const end = closers.get(at) ?? at
+    const sum = sumAt(at)
+    const end = sum ? sum.end - 1 : (closers.get(at) ?? at)
 
     // `[f(x) for x in ["a"] if x]`
     if (!isWhole(end + 1) && !(isLoop && /^(if|for)$/.test(textAt(end + 1))))
       return [UNREAD]
-    if (token?.kind === 'string') return [token.parts]
-    if (token?.kind === 'word') return [[{ name: token.text }]]
-    return /^[[(]$/.test(token?.text ?? '') ? listAt(at) : [UNREAD]
+    if (sum) return [sum.parts]
+    return token?.kind === 'mark' && /^[[(]$/.test(token.text) ? listAt(at) : [UNREAD]
   }
 
   const endOfLine = (at: number) => {
@@ -379,12 +404,24 @@ function readVariables(tokens: Token[], isPython: boolean) {
     } else if (!known.has(at)) assign(at)
   }
   for (const at of tokens.keys()) if (!known.has(at) && !isRead(at)) set(at, [UNREAD])
-  return variables
+
+  const sums = [...tokens.keys()].flatMap(at => {
+    const sum = textAt(at + 1) === '+' ? sumAt(at) : undefined
+    const isStart =
+      at === 0 ||
+      (tokens[at - 1]?.kind !== 'string' &&
+        /^([(,=[{:;\n]|=>|return|await|else)$/.test(textAt(at - 1)))
+
+    return sum?.isString && isStart && isWhole(sum.end) ? [sum.parts] : []
+  })
+
+  return { variables, sums }
 }
 
 /**
  * The strings that code spells out: its literals, and those with variables in them that
- * the code sets to literals, as `repo = "/x"` and `f"git -C {repo} log"`. Comments and
+ * the code sets to literals, as `repo = "/x"` and `f"git -C {repo} log"` or
+ * `"git -C " + repo`. Comments and
  * text that the code gets from elsewhere are not among them, nor is a string with a
  * variable that gets such text anywhere. `names` has the variables of earlier code in the
  * same interpreter, and gets those of this code.
@@ -393,7 +430,7 @@ function readVariables(tokens: Token[], isPython: boolean) {
  */
 export function literalsOf(code: string, language: Language, names: Names = new Map()) {
   const tokens = readTokens(code, language)
-  const variables = readVariables(tokens, language === 'python')
+  const { variables, sums } = readVariables(tokens, language === 'python')
   const known = new Map<string, string[]>()
 
   const valuesOf = (name: string): string[] => {
@@ -425,9 +462,10 @@ export function literalsOf(code: string, language: Language, names: Names = new 
     }
     return made
   }
-  const literals = new Set(
-    tokens.flatMap(token => (token.kind === 'string' ? resolve(token.parts) : [])),
-  )
+  const literals = new Set([
+    ...tokens.flatMap(token => (token.kind === 'string' ? resolve(token.parts) : [])),
+    ...sums.flatMap(resolve),
+  ])
 
   for (const name of variables.keys()) names.set(name, valuesOf(name))
   return literals

@@ -44,6 +44,95 @@ function hold() {
   }
 }
 
+/** Reads as the text it holds. `.data` is the tool's structured result. */
+class Text extends String {
+  data?: Reply['data']
+
+  /** The JSON value in it, also with other lines around it: a command's stderr is there too. */
+  json() {
+    const text = String(this)
+
+    try {
+      return JSON.parse(text)
+    } catch {}
+
+    const lines = text.split('\n')
+    const found: unknown[] = []
+
+    for (let at = 0; at < lines.length; at++) {
+      // Not an indented one, which is a part of something that is cut.
+      if (!/^[[{]/.test(lines[at]!)) continue
+
+      const close = lines.findIndex((line, i) => i > at && /^[\]}]/.test(line))
+
+      for (const end of [at, close].filter(end => end >= at))
+        try {
+          found.push(JSON.parse(lines.slice(at, end + 1).join('\n')))
+          at = end
+          break
+        } catch {}
+    }
+    if (found.length === 1) return found[0]
+
+    const what = found.length
+      ? `${found.length} JSON values: parse each line`
+      : 'no JSON value'
+
+    throw new SyntaxError(`${what}. It starts with: ${text.slice(0, 200)}`)
+  }
+
+  /** console.log prints the text, and quotes it inside of a list or an object. */
+  [Symbol.for('nodejs.util.inspect.custom')](depth: number, options: { depth: number }) {
+    return depth < options.depth ? JSON.stringify(String(this)) : String(this)
+  }
+}
+
+const withData = (text: string, data: Reply['data']) =>
+  Object.assign(new Text(text), { data })
+
+function fail(message: string): never {
+  thrown++
+  throw new ToolError(message)
+}
+
+/** A file as Edit compares it: with the line ends of Unix. */
+const textOf = async (path: string) =>
+  (await Bun.file(path).text()).replaceAll('\r\n', '\n')
+
+/** The lines that are most like `old`, which is not in the text. */
+function closest(text: string, old: string) {
+  const words = (line: string) => new Set(line.match(/\w+|[^\w\s]/g))
+  const wanted = old
+    .replace(/^\n+|\n+$/g, '')
+    .split('\n')
+    .slice(0, 20)
+    .map(words)
+  const lines = text.split('\n').slice(0, 50_000)
+  const found = lines.map(words)
+  const likeness = (at: number) =>
+    wanted.reduce((sum, a, i) => {
+      const b = found[at + i]
+
+      if (!b || a.size === 0 || b.size === 0) return sum
+      return sum + (2 * [...a].filter(word => b.has(word)).length) / (a.size + b.size)
+    }, 0)
+  const [best, at] = lines.reduce(
+    (most, _, i) => {
+      const like = likeness(i)
+
+      return like > most[0] ? [like, i] : most
+    },
+    [0, 0] as [number, number],
+  )
+
+  if (best === 0 || best < wanted.filter(({ size }) => size > 0).length / 3)
+    return 'No lines of the file are like it.'
+  return [
+    `The closest, from line ${at + 1}:`,
+    ...lines.slice(at, at + wanted.length).map(line => line.slice(0, 200)),
+  ].join('\n')
+}
+
 /** Calls a Claude Code tool under the session's permission rules. */
 async function tool(name: string, input: Record<string, unknown> = {}) {
   const id = ++callId
@@ -64,23 +153,27 @@ async function tool(name: string, input: Record<string, unknown> = {}) {
     })
 
     if (reply.error != null) {
-      thrown++
-      throw new ToolError(`${name}: ${reply.error}`)
+      const isMissed =
+        name === 'Edit' && reply.error.includes('String to replace not found')
+      const hint = isMissed
+        ? await textOf(String(input.file_path)).then(
+            text => `\n${closest(text, String(input.old_string))}`,
+            () => '',
+          )
+        : ''
+
+      fail(`${name}: ${reply.error}${hint}`)
     }
     const text = reply.saved
       ? await Bun.file(reply.saved)
           .text()
-          .catch(error => {
-            thrown++
-            throw new ToolError(`${name}: cannot read the saved output: ${error}`)
-          })
+          .catch(error => fail(`${name}: cannot read the saved output: ${error}`))
       : (reply.text ?? '')
 
     // It came cut, as the text did.
     if (reply.saved && reply.data?.stdout !== undefined) reply.data.stdout = text
 
-    // Reads as the tool's text; `.data` is its structured result.
-    return Object.assign(new String(text), { data: reply.data })
+    return withData(text, reply.data)
   } finally {
     release()
   }
@@ -88,6 +181,7 @@ async function tool(name: string, input: Record<string, unknown> = {}) {
 
 type Result = string & {
   data?: Reply['data']
+  json(): unknown
   ok: boolean
   code: number | null
   command?: string
@@ -95,8 +189,7 @@ type Result = string & {
 }
 
 const failed = (text: string, code: number | null, why: string): Result =>
-  Object.assign(new String(text), {
-    data: { stdout: text, stderr: '' },
+  Object.assign(withData(text, { stdout: text, stderr: '' } as Reply['data']), {
     ok: false,
     code,
     why,
@@ -219,12 +312,76 @@ function printFailures(results: Result[], refused: Set<Result>) {
 
   console.log(`batch: ${bad.length} of ${results.length} failed: ${why}${more}`)
 }
+
+/**
+ * Changes a file with Claude Code's Edit tool: `edit(path, old, new)`, or several changes
+ * as `edit(path, [[old, new], ...])`. None is made unless each old text is there, once.
+ */
+async function edit(
+  path: string,
+  ...[old, now, last]:
+    | [old: string, now: string, options?: { replaceAll?: boolean }]
+    | [changes: [string, string][], options?: { replaceAll?: boolean }]
+) {
+  const isOne = typeof old === 'string'
+  const changes = (isOne ? [[old, now as string]] : old).map(([from, to]) => [
+    from!.replaceAll('\r\n', '\n'),
+    to!.replaceAll('\r\n', '\n'),
+  ]) as [string, string][]
+  const options = (isOne ? last : now) as { replaceAll?: boolean } | undefined
+  const isAll = options?.replaceAll === true
+  // Edit asks for it, and a rule can refuse it.
+  const read = await tool('Read', { file_path: path, limit: 1 })
+  const { file } = (read.data ?? {}) as { file?: { filePath?: string } }
+  let text = await textOf(file?.filePath ?? path)
+
+  for (const [i, [from, to]] of changes.entries()) {
+    const parts = from === '' ? [] : text.split(from)
+    let problem = ''
+
+    if (from === '') problem = 'the old text is empty'
+    else if (from === to) problem = 'the old and the new text are the same'
+    else if (parts.length === 1)
+      problem = `the old text is not there. ${closest(text, from)}`
+    else if (parts.length > 2 && !isAll) {
+      const at = parts.slice(0, -1).map(
+        (_, n) =>
+          parts
+            .slice(0, n + 1)
+            .join(from)
+            .split('\n').length,
+      )
+
+      problem = `the old text is there ${at.length} times, at lines ${at.slice(0, 9).join(', ')}`
+    }
+    if (problem)
+      fail(
+        `edit: ${path}: nothing was changed. Change ${i + 1} of ${changes.length}: ${problem}`,
+      )
+    text = parts.join(to)
+  }
+  for (const [i, [from, to]] of changes.entries())
+    try {
+      await tool('Edit', {
+        file_path: path,
+        old_string: from,
+        new_string: to,
+        ...(isAll ? { replace_all: true } : {}),
+      })
+    } catch (error) {
+      if (i > 0 && error instanceof ToolError)
+        error.message += `\n(edit: ${i} of ${changes.length} changes are in ${path}.)`
+      throw error
+    }
+  return withData(`${path}: ${changes.length} changed`, undefined)
+}
+
 const jobs = async () => (await tool('@jobs')).data
 const stop = async (id: string) => String(await tool('@stop', { id }))
 
 const require = createRequire(`${process.cwd()}/`)
 
-Object.assign(globalThis, { tool, bash, batch, jobs, stop, ToolError, require })
+Object.assign(globalThis, { tool, bash, batch, edit, jobs, stop, ToolError, require })
 
 // `x = 5` and `const x = 5` have a value too. Printing it would be noise.
 const ASSIGNS =

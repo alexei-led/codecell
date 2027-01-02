@@ -1,5 +1,6 @@
 import type { EngineInterface } from 'claude-code'
 import type { Language, Outcome } from '../types'
+import { readMode } from './automode'
 import type { Tally } from './bridge'
 import type { Done, Kernel } from './kernel'
 import type { Advice } from './steer'
@@ -22,11 +23,16 @@ export type Usage = {
   runMs?: number
   /** The permission check: rules, the classifier or a dialog. */
   waitMs?: number
+  /** Until an interpreter was ready. */
+  startMs?: number
   innerCalls?: Record<string, number>
   /** What inner calls returned to the code instead of to the model. */
   innerChars?: number
   innerMs?: number
   innerFailed?: number
+  /** In auto mode: inner calls that the review of the code covered, and that had their own. */
+  innerCovered?: number
+  innerChecked?: number
   innerCharsByTool?: Record<string, number>
   /** The most inner calls under way at once, and the time that running them so saved. */
   parallelPeak?: number
@@ -65,7 +71,7 @@ const KINDS = new Set(
 export function errorKind(name: unknown) {
   if (typeof name !== 'string') return 'other'
   if (name.startsWith('ToolError'))
-    return /^ToolError: (Bash|Read|Edit|Write)$/.test(name) ? name : 'ToolError'
+    return /^ToolError: (Bash|Read|Edit|Write|edit)$/.test(name) ? name : 'ToolError'
   return KINDS.has(name) ? name : 'other'
 }
 
@@ -79,6 +85,8 @@ export const inner = (tally: Tally) => ({
   innerChars: tally.chars,
   innerMs: tally.ms,
   innerFailed: tally.failed,
+  innerCovered: tally.covered,
+  innerChecked: tally.checked,
   innerCharsByTool: tally.charsBy,
   parallelPeak: tally.peak,
   // The calls' own times, less the time that the code waited for them.
@@ -90,7 +98,7 @@ export const inner = (tally: Tally) => ({
 const KEEP = `umask 077
 cat >> "$1"
 if [ "$(wc -c < "$1")" -gt 10000000 ]; then
-  tail -c 5000000 "$1" | tail -n +2 > "$1.new" && mv "$1.new" "$1"
+  tail -c 5000000 "$1" | tail -n +2 > "$1.new.$$" && mv "$1.new.$$" "$1"
 fi`
 
 let unsaved: (Usage & { at: string })[] = []
@@ -109,18 +117,20 @@ export async function save($: EngineInterface) {
   if (saving.length === 0) return
   unsaved = []
   try {
-    const [session, prompt, model, env, root, manifest] = await Promise.all([
+    const [session, prompt, model, env, root, manifest, mode] = await Promise.all([
       $.session.id(),
       $.session.turns(),
       $.session.model(),
       $.process.hookEnv(),
       $.session.root().catch(() => ''),
       getManifest($).catch(() => undefined),
+      readMode($),
     ])
     const where = {
       session,
       prompt,
       model,
+      mode,
       project: root.split('/').at(-1),
       version: manifest?.version,
     }

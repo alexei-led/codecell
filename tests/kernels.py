@@ -74,6 +74,30 @@ def by_command(call):
     return {"error": errors[command]} if command in errors else ran(call)
 
 
+def says(text):
+    return lambda _call: {"text": text}
+
+
+class Files:
+    """Stands in for Read and Edit. `no` in a new text is refused."""
+
+    def __init__(self):
+        self.calls = []
+
+    def __call__(self, call):
+        given = call["input"]
+        self.calls.append(call["tool"])
+        path = Path(given["file_path"])
+        if call["tool"] == "Read":
+            return {"text": "", "data": {"file": {"filePath": str(path)}}}
+        if "no" in given["new_string"]:
+            return {"error": "denied"}
+        if given["old_string"] not in path.read_text():
+            return {"error": "<tool_use_error>String to replace not found in file."}
+        path.write_text(path.read_text().replace(given["old_string"], given["new_string"]))
+        return {"text": "ok"}
+
+
 def interrupt(_call):
     """The mod's answer to Esc: an interrupt, and no result."""
     return None
@@ -189,8 +213,8 @@ def table(rows):
     ]
 
 
-# 15,000 bytes at each end stay.
-BIG = {"has": ("bytes cut, lines 1612 to 18637. All of it is in ", "line 1610\n", "line 19999\n")}
+# 10,000 bytes at each end stay.
+BIG = {"has": ("bytes cut, lines 1112 to 19091. All of it is in ", "line 1110\n", "line 19999\n")}
 WHOLE = len(Path(__file__).read_text())
 
 SCENARIOS = {
@@ -297,7 +321,7 @@ SCENARIOS = {
                 "open(whole).read().split('\\n')[10000]",
                 "'line 10000'\n",
             ),
-            Cell("print('y' * 200000)", has=("[170001 bytes cut, lines 1 to 1. ",)),
+            Cell("print('y' * 200000)", has=("[180001 bytes cut, lines 1 to 1. ",)),
         ],
         "ts": [
             Cell("for (let i = 0; i < 20000; i++) console.log('line', i)", **BIG),
@@ -394,6 +418,8 @@ SCENARIOS = {
         "py": [
             Cell("import os, sys\nprint('a')\nwith open(os.devnull, 'w') as sys.stdout: print('b')", "a\n"),
             Cell("print('c')", "c\n"),
+            Cell("import io, sys\nsys.stdout = io.StringIO()\nprint('kept out')", ""),
+            Cell("print('d')", "d\n"),
         ]
     },
     "a forked child does not end the cell": {
@@ -418,7 +444,7 @@ SCENARIOS = {
                 "async def g(i): return i\nts = [asyncio.create_task(g(i)) for i in (1, 2)]\nawait asyncio.gather(*ts)",
                 "[1, 2]\n",
             ),
-            Cell("await bash('ls', {'timeout': 9})", "'ran ls'\n"),
+            Cell("await bash('ls', {'timeout': 9})", "ran ls\n"),
             Cell("r.file", "'a'\n"),
         ]
     },
@@ -426,13 +452,13 @@ SCENARIOS = {
         "py": [
             Cell("import shutil, tempfile; shutil.rmtree(tempfile.gettempdir())"),
             Cell("open(tempfile.mkstemp()[1]).read()", "''\n"),
-            Cell("shutil.rmtree(tempfile.gettempdir()); print('y' * 200000)", has=("[170001 bytes cut] ...",)),
+            Cell("shutil.rmtree(tempfile.gettempdir()); print('y' * 200000)", has=("[180001 bytes cut] ...",)),
         ],
         "ts": [
             Cell("const fs = await import('node:fs'), at = process.env.TMPDIR; fs.rmSync(at, { recursive: true })"),
             Cell("fs.existsSync(at)", "true\n"),
             Cell(
-                "fs.rmSync(at, { recursive: true }); console.log('y'.repeat(200000))", has=("[170001 bytes cut] ...",)
+                "fs.rmSync(at, { recursive: true }); console.log('y'.repeat(200000))", has=("[180001 bytes cut] ...",)
             ),
         ],
     },
@@ -568,7 +594,45 @@ SCENARIOS = {
         ]
     },
     "modules that cells often forget to import are there": {
-        "py": [Cell("json.dumps([bool(re.match('a', 'a')), os.sep, Path('a').name, glob.escape('x')])")]
+        "py": [
+            Cell("json.dumps([bool(re.match('a', 'a')), os.sep, Path('a').name, glob.escape('x')])"),
+            Cell("def f(): return Counter('aab')['a'], statistics.mean([1, 3])\nf()", "(2, 2)\n"),
+            # The cell's own name stays.
+            Cell("from datetime import datetime"),
+            Cell("datetime(2027, 1, 2).year", "2027\n"),
+        ]
+    },
+    "json() finds the one value between other lines": {
+        "py": [
+            Cell("bash('x').json()['a']", "1\n", reply=says('{"a": 1}')),
+            Cell("bash('x').json()", "[{'a': 1}]\n", reply=says('[warn] old\n[\n  {\n    "a": 1\n  }\n]\nhint: new')),
+            Cell("bash('x').json()", ok=False, has=("2 JSON values",), reply=says('{"a": 1}\n{"a": 2}')),
+            # A part of a cut value is not the value.
+            Cell("bash('x').json()", ok=False, has=("no JSON value",), reply=says('[\n  {"a": 1}\n')),
+        ],
+        "ts": [
+            Cell("(await bash('x')).json().a", "1\n", reply=says('{"a": 1}')),
+            Cell(
+                "JSON.stringify((await bash('x')).json())",
+                '[{"a":1}]\n',
+                reply=says('[warn] old\n[\n  {\n    "a": 1\n  }\n]\nhint: new'),
+            ),
+            Cell("(await bash('x')).json()", ok=False, has=("2 JSON values",), reply=says('{"a": 1}\n{"a": 2}')),
+            Cell("(await bash('x')).json()", ok=False, has=("no JSON value",), reply=says('[\n  {"a": 1}\n')),
+        ],
+    },
+    "a result prints as its text": {
+        "py": [Cell("bash('ls')", "ran ls\n"), Cell("[bash('ls')]", "['ran ls']\n")],
+        "ts": [Cell("await bash('ls')", "ran ls\n"), Cell("console.log([await bash('ls')])", '[\n  "ran ls"\n]\n')],
+    },
+    "an error shows the code's own frames, not the library's": {
+        "py": [Cell("def f(): return json.loads('x')\nf()", ok=False, has=("in f",), lacks=("decoder.py", "^^^"))]
+    },
+    "an error says what it left unset": {
+        "py": [
+            Cell("a = 1\n1 / 0\nb = 2\ndef c(): d = 1", ok=False, has=("the error: b, c\n",)),
+            Cell("a", "1\n"),
+        ]
     },
     "code can exit": {
         "py": [Cell("exit()", ""), Cell("1 + 1", "2\n")],
@@ -613,6 +677,54 @@ def test_a_cell_does_not_wait_for_a_command_it_left_running(project):
     kernel.close()
 
 
+EDITS = [
+    # changes, whether it works, what the file then has, what the error says
+    ([("one = 1", "one = 9"), ("one = 9", "one = 8")], True, "one = 8\ntwo = 2\ntwo = 2\n", ()),
+    ([("one = 1", "x"), ("tow = 1", "y")], False, None, ("nothing was changed. Change 2 of 2", "not there")),
+    ([("one  =  1", "x")], False, None, ("The closest, from line 1:\none = 1",)),
+    ([("two = 2", "x")], False, None, ("2 times, at lines 2, 3",)),
+    ([("", "x")], False, None, ("empty",)),
+    ([("one = 1", "x"), ("x", "no")], False, "x\ntwo = 2\ntwo = 2\n", ("denied", "1 of 2 changes are in")),
+]
+
+
+@pytest.mark.parametrize("language", ["py", "ts"])
+@pytest.mark.parametrize(("changes", "ok", "after", "says"), EDITS)
+def test_edit_makes_all_changes_or_says_which_one_cannot_be(shared, tmp_path, language, changes, ok, after, says):
+    path = tmp_path / "a.txt"
+    before = "one = 1\ntwo = 2\ntwo = 2\n"
+    path.write_text(before)
+    files = Files()
+    code = f"edit({json.dumps(str(path))}, {json.dumps(changes)})"
+    shared(language).check(Cell(code if language == "py" else f"await {code}", ok=ok, has=says, reply=files))
+    assert path.read_text() == (after or before)
+    assert files.calls[0] == "Read"  # a deny rule for the file holds
+
+
+@pytest.mark.parametrize("language", ["py", "ts"])
+def test_a_failed_edit_call_shows_the_closest_lines(shared, tmp_path, language):
+    path = tmp_path / "a.txt"
+    path.write_text("first\nlimit = 30\n")
+    given = json.dumps({"file_path": str(path), "old_string": "limit  = 30", "new_string": "x"})
+    code = f"tool('Edit', {given})" if language == "py" else f"await tool('Edit', {given})"
+    shared(language).check(Cell(code, ok=False, has=("from line 2:\nlimit = 30",), reply=Files()))
+
+
+@pytest.mark.parametrize("language", ["py", "ts"])
+def test_all_of_a_long_job_output_outlives_the_job(project, tmp_path, language):
+    kernel = Kernel(language, project, job=True, temp=tmp_path)
+    code = "for i in range(20000): print('line', i)"
+    if language == "ts":
+        code = "for (let i = 0; i < 20000; i++) console.log('line', i)"
+    done = kernel.check(Cell(code, **BIG))
+    kernel.close()
+    [whole] = tmp_path.iterdir()
+    # The name that start.sh looks for when it cleans up.
+    assert re.fullmatch(r"codecell\.\w{6}", whole.name)
+    assert str(whole) in done["output"]
+    assert next(whole.iterdir()).read_text().endswith("line 19999\n")
+
+
 @pytest.mark.parametrize(
     ("venv", "active", "tools"),
     [
@@ -652,7 +764,7 @@ def test_the_report_counts_what_the_records_hold(tmp_path):
     bash = {**code, "tool": "Bash"}
     records = [
         {**code, "outputChars": 10, "innerChars": 110, "innerCalls": {"Bash": 2}, "innerCharsByTool": {"Bash": 110}},
-        {**code, "outputChars": 1, "outcome": "error", "errorKind": "NameError", "innerFailed": 1},
+        {**code, "outputChars": 1, "outcome": "error", "errorKind": "NameError", "innerFailed": 1, "innerCovered": 3},
         {**bash, "outputChars": 2_000, "fullChars": 90_000, "advice": "big-output", "isHinted": True},
         {**bash, "outputChars": 5, "advice": "use-python", "isHinted": False},
         {**code, "at": "2000-01-01T00:00:00Z", "outputChars": 1},
@@ -677,6 +789,7 @@ def test_the_report_counts_what_the_records_hold(tmp_path):
     assert (found["hints"], found["innerFailed"], found["days"]) == (1, 1, [[at[:10], 2, 100]])
     text = report("--by", "project")
     assert "Kept out of the conversation: 100 characters" in text
+    assert "3 tool calls in Code needed no check" in text
     assert "{'big-output': 1, 'use-python': 1}, told 1 times" in text
 
 

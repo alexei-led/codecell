@@ -100,6 +100,10 @@ export const sizeOf = (ran: { result?: unknown; text?: string }) =>
   ran.text?.length ??
   0
 
+/** Without Bash's line about a `cd`, which ends with each command here. */
+const withoutNotice = (text: string) =>
+  text.replace(/(^|\n)Shell cwd was reset to [^\n]*\s*$/, '')
+
 /**
  * How long the cell has waited on tools. Its time limit leaves this out, and calls
  * that overlap count once, as in the kernel.
@@ -191,7 +195,7 @@ export async function runTool(
       /^\.\.\. \[\d+ characters truncated\] \.\.\.$/m.test(ran.text ?? '')
     )
       tally.cut.add(brief(tool, input))
-    return { error: ran.text ?? 'the tool failed' }
+    return { error: withoutNotice(ran.text ?? 'the tool failed') }
   }
   if (tool === 'Edit' || tool === 'Write') {
     const path = String(input.file_path)
@@ -211,5 +215,5 @@ export async function runTool(
 
   if (unsavedOutputNote) tally.cut.add(brief(tool, input))
 
-  return { text: ran.text, data: ran.result, saved }
+  return { text: ran.text && withoutNotice(ran.text), data: ran.result, saved }
 }
